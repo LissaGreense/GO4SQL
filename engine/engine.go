@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/token"
@@ -15,10 +16,12 @@ import (
 // DefaultDatabaseName - name of the database that exists and is selected when the engine starts
 const DefaultDatabaseName = "root"
 
-// DbEngine - holds all databases and remembers which one is currently in use
+// DbEngine - holds all databases and remembers which one is currently in use. It is shared between
+// socket clients, so access is guarded by mu.
 type DbEngine struct {
 	Databases       Databases
 	currentDatabase string // empty when the database in use has been dropped
+	mu              sync.RWMutex
 }
 
 // Databases - databases stored in the engine, keyed by name
@@ -47,6 +50,14 @@ func newDatabase() *Database {
 
 // Evaluate - it takes sequences, map them to specific implementation and then process it in SQL engine
 func (engine *DbEngine) Evaluate(sequences *ast.Sequence) (string, error) {
+	if isReadOnly(sequences) {
+		engine.mu.RLock()
+		defer engine.mu.RUnlock()
+	} else {
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+	}
+
 	commands := sequences.Commands
 
 	result := ""
@@ -199,6 +210,20 @@ func (engine *DbEngine) useDatabase(command *ast.UseCommand) error {
 
 	engine.currentDatabase = databaseName
 	return nil
+}
+
+// isReadOnly - Return true when the sequence holds only SELECT commands and their clauses, so it can run
+// together with other readers
+func isReadOnly(sequences *ast.Sequence) bool {
+	for _, command := range sequences.Commands {
+		switch command.(type) {
+		case *ast.SelectCommand, *ast.WhereCommand, *ast.OrderByCommand, *ast.LimitCommand, *ast.OffsetCommand, *ast.JoinCommand:
+			continue
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // getSelectResponse - processes a SELECT query represented by the ast.SelectCommand and applies a pipeline of
