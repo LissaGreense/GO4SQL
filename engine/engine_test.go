@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"testing"
@@ -2176,9 +2177,28 @@ func TestCurrentDatabase(t *testing.T) {
 				t.Errorf("[%d] unexpected error for %q: %s", i, input, err)
 			}
 		}
-		if engine.CurrentDatabase() != tt.expectedCurrentDatabase {
-			t.Errorf("[%d] expected current database '%s', got '%s'", i, tt.expectedCurrentDatabase, engine.CurrentDatabase())
+		assertCurrentDatabase(t, i, engine, tt.expectedCurrentDatabase)
+	}
+}
+
+// assertCurrentDatabase creates a probe table in the database in use and checks that it landed in the expected
+// one. An empty expectedDatabase means no database is selected.
+func assertCurrentDatabase(t *testing.T, i int, engine *DbEngine, expectedDatabase string) {
+	t.Helper()
+	_, err := engine.Evaluate(getSequences("CREATE TABLE probe( one INT );"))
+	if expectedDatabase == "" {
+		var noDatabaseSelected *NoDatabaseSelectedError
+		if !errors.As(err, &noDatabaseSelected) {
+			t.Errorf("[%d] expected NoDatabaseSelectedError, got: %v", i, err)
 		}
+		return
+	}
+	if err != nil {
+		t.Errorf("[%d] expected database '%s' to be in use, got error: %s", i, expectedDatabase, err)
+		return
+	}
+	if _, err := engine.Evaluate(getSequences("USE " + expectedDatabase + "; SELECT * FROM probe;")); err != nil {
+		t.Errorf("[%d] expected probe table in database '%s', got error: %s", i, expectedDatabase, err)
 	}
 }
 

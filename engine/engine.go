@@ -45,11 +45,6 @@ func newDatabase() *Database {
 	return &Database{Tables: make(Tables)}
 }
 
-// CurrentDatabase - Return name of the database in use, or an empty string when none is selected
-func (engine *DbEngine) CurrentDatabase() string {
-	return engine.currentDatabase
-}
-
 // Evaluate - it takes sequences, map them to specific implementation and then process it in SQL engine
 func (engine *DbEngine) Evaluate(sequences *ast.Sequence) (string, error) {
 	commands := sequences.Commands
