@@ -13,7 +13,7 @@ SQL flows through the packages in this order: `lexer` → `parser` → `engine`.
 - `lexer/`: turns input text into tokens
 - `ast/`: node types for parsed statements
 - `parser/`: turns tokens into an AST
-- `engine/`: executes statements against in-memory tables
+- `engine/`: executes statements against in-memory tables grouped into databases
 - `e2e/`: SQL files in `test_files/` and their `expected_outputs/`
 - `helm/`, `Dockerfile`: deployment
 

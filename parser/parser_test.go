@@ -466,6 +466,101 @@ func TestParseDropCommand(t *testing.T) {
 	}
 }
 
+func TestParseCreateDatabaseCommand(t *testing.T) {
+	tests := []struct {
+		input               string
+		expectedName        string
+		expectedIfNotExists bool
+	}{
+		{"CREATE DATABASE db1;", "db1", false},
+		{"CREATE DATABASE IF NOT EXISTS db1;", "db1", true},
+		{"CREATE DATABASE database;", "database", false},
+	}
+
+	for testIndex, tt := range tests {
+		sequences, err := New(lexer.RunLexer(tt.input)).ParseSequence()
+		if err != nil {
+			t.Fatalf("[%d] Got error from parser: %s", testIndex, err)
+		}
+		if len(sequences.Commands) != 1 {
+			t.Fatalf("[%d] sequences does not contain 1 statements. got=%d", testIndex, len(sequences.Commands))
+		}
+
+		actual, ok := sequences.Commands[0].(*ast.CreateDatabaseCommand)
+		if !ok {
+			t.Fatalf("[%d] command is not %T. got=%T", testIndex, &ast.CreateDatabaseCommand{}, sequences.Commands[0])
+		}
+		if actual.TokenLiteral() != token.CREATE {
+			t.Errorf("[%d] TokenLiteral of CreateDatabaseCommand is not %s. got=%s", testIndex, token.CREATE, actual.TokenLiteral())
+		}
+		if actual.Name.GetToken().Literal != tt.expectedName {
+			t.Errorf("[%d] Database name is not %s. got=%s", testIndex, tt.expectedName, actual.Name.GetToken().Literal)
+		}
+		if actual.IfNotExists != tt.expectedIfNotExists {
+			t.Errorf("[%d] IfNotExists is not %t. got=%t", testIndex, tt.expectedIfNotExists, actual.IfNotExists)
+		}
+	}
+}
+
+func TestParseDropDatabaseCommand(t *testing.T) {
+	tests := []struct {
+		input            string
+		expectedName     string
+		expectedIfExists bool
+	}{
+		{"DROP DATABASE db1;", "db1", false},
+		{"DROP DATABASE IF EXISTS db1;", "db1", true},
+	}
+
+	for testIndex, tt := range tests {
+		sequences, err := New(lexer.RunLexer(tt.input)).ParseSequence()
+		if err != nil {
+			t.Fatalf("[%d] Got error from parser: %s", testIndex, err)
+		}
+		if len(sequences.Commands) != 1 {
+			t.Fatalf("[%d] sequences does not contain 1 statements. got=%d", testIndex, len(sequences.Commands))
+		}
+
+		actual, ok := sequences.Commands[0].(*ast.DropDatabaseCommand)
+		if !ok {
+			t.Fatalf("[%d] command is not %T. got=%T", testIndex, &ast.DropDatabaseCommand{}, sequences.Commands[0])
+		}
+		if actual.TokenLiteral() != token.DROP {
+			t.Errorf("[%d] TokenLiteral of DropDatabaseCommand is not %s. got=%s", testIndex, token.DROP, actual.TokenLiteral())
+		}
+		if actual.Name.GetToken().Literal != tt.expectedName {
+			t.Errorf("[%d] Database name is not %s. got=%s", testIndex, tt.expectedName, actual.Name.GetToken().Literal)
+		}
+		if actual.IfExists != tt.expectedIfExists {
+			t.Errorf("[%d] IfExists is not %t. got=%t", testIndex, tt.expectedIfExists, actual.IfExists)
+		}
+	}
+}
+
+func TestParseUseCommand(t *testing.T) {
+	sequences, err := New(lexer.RunLexer("USE db1; CREATE TABLE tbl( one INT );")).ParseSequence()
+	if err != nil {
+		t.Fatalf("Got error from parser: %s", err)
+	}
+	if len(sequences.Commands) != 2 {
+		t.Fatalf("sequences does not contain 2 statements. got=%d", len(sequences.Commands))
+	}
+
+	actual, ok := sequences.Commands[0].(*ast.UseCommand)
+	if !ok {
+		t.Fatalf("command is not %T. got=%T", &ast.UseCommand{}, sequences.Commands[0])
+	}
+	if actual.TokenLiteral() != token.USE {
+		t.Errorf("TokenLiteral of UseCommand is not %s. got=%s", token.USE, actual.TokenLiteral())
+	}
+	if actual.Name.GetToken().Literal != "db1" {
+		t.Errorf("Database name is not db1. got=%s", actual.Name.GetToken().Literal)
+	}
+	if _, ok := sequences.Commands[1].(*ast.CreateCommand); !ok {
+		t.Fatalf("second command is not %T. got=%T", &ast.CreateCommand{}, sequences.Commands[1])
+	}
+}
+
 func TestSelectWithOrderByCommand(t *testing.T) {
 	input := "SELECT * FROM tableName ORDER BY colName1 DESC;"
 	expectedSortPattern := ast.SortPattern{

@@ -30,15 +30,17 @@ const (
 	ILLEGAL = "ILLEGAL"
 
 	// Commands
-	CREATE = "CREATE"
-	DROP   = "DROP"
-	TABLE  = "TABLE"
-	INSERT = "INSERT"
-	INTO   = "INTO"
-	VALUES = "VALUES"
-	SELECT = "SELECT"
-	DELETE = "DELETE"
-	UPDATE = "UPDATE"
+	CREATE   = "CREATE"
+	DROP     = "DROP"
+	TABLE    = "TABLE"
+	DATABASE = "DATABASE"
+	USE      = "USE"
+	INSERT   = "INSERT"
+	INTO     = "INTO"
+	VALUES   = "VALUES"
+	SELECT   = "SELECT"
+	DELETE   = "DELETE"
+	UPDATE   = "UPDATE"
 
 	// Clauses
 	FROM     = "FROM"
@@ -123,6 +125,8 @@ var keywords = map[string]Type{
 	"TO":       TO,
 	"IF":       IF,
 	"EXISTS":   EXISTS,
+	"DATABASE": DATABASE,
+	"USE":      USE,
 	"VALUES":   VALUES,
 	"WHERE":    WHERE,
 	"EQUAL":    EQUAL,

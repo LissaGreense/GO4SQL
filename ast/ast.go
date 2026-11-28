@@ -373,6 +373,46 @@ type DropCommand struct {
 func (ls DropCommand) CommandNode()         {}
 func (ls DropCommand) TokenLiteral() string { return ls.Token.Literal }
 
+// CreateDatabaseCommand - Part of Command that represent creation of database
+//
+// Example:
+// CREATE DATABASE db1;
+// CREATE DATABASE IF NOT EXISTS db1;
+type CreateDatabaseCommand struct {
+	Token       token.Token
+	Name        Identifier // name of the database
+	IfNotExists bool
+}
+
+func (ls CreateDatabaseCommand) CommandNode()         {}
+func (ls CreateDatabaseCommand) TokenLiteral() string { return ls.Token.Literal }
+
+// DropDatabaseCommand - Part of Command that represent dropping database
+//
+// Example:
+// DROP DATABASE db1;
+// DROP DATABASE IF EXISTS db1;
+type DropDatabaseCommand struct {
+	Token    token.Token
+	Name     Identifier // name of the database
+	IfExists bool
+}
+
+func (ls DropDatabaseCommand) CommandNode()         {}
+func (ls DropDatabaseCommand) TokenLiteral() string { return ls.Token.Literal }
+
+// UseCommand - Part of Command that represent switching the current database
+//
+// Example:
+// USE db1;
+type UseCommand struct {
+	Token token.Token
+	Name  Identifier // name of the database
+}
+
+func (ls UseCommand) CommandNode()         {}
+func (ls UseCommand) TokenLiteral() string { return ls.Token.Literal }
+
 // HasWhereCommand - returns true if optional HasWhereCommand is present in SelectCommand
 //
 // Example:

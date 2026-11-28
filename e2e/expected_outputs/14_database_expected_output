@@ -1,0 +1,51 @@
+Table 'users' has been created
+Data Inserted
+Database 'shop' has been created
+Database changed to 'shop'
+Table 'users' has been created
+Data Inserted
++----+
+| id |
++----+
+|  1 |
++----+
+Database changed to 'root'
++--------+
+|   name |
++--------+
+| 'anna' |
++--------+
+Database 'shop' already exists, skipped
++--------+
+|   name |
++--------+
+| 'anna' |
++--------+
+Database 'shop' has been dropped
+Database 'shop' doesn't exist, skipped
+Database 'shop' has been created
+Database changed to 'shop'
+Table 'users' has been created
++----+
+| id |
++----+
++----+
+Database 'warehouse' has been created
+Database changed to 'shop'
+Data Inserted
+Database changed to 'warehouse'
+Table 'users' has been created
+Database changed to 'shop'
++----+
+| id |
++----+
+|  2 |
++----+
+Database 'root' has been dropped
+Database 'root' has been created
+Database changed to 'root'
+Table 'users' has been created
++------+
+| name |
++------+
++------+

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"errors"
 	"log"
+	"strings"
 	"testing"
 
 	"github.com/LissaGreense/GO4SQL/ast"
@@ -853,7 +855,7 @@ func TestCreateWithNotNullColumn(t *testing.T) {
 	engine := New()
 	evaluateInputs(t, engine, "CREATE TABLE users( id INT NOT NULL, nickname TEXT );")
 
-	columns := engine.Tables["users"].Columns
+	columns := engine.Databases[DefaultDatabaseName].Tables["users"].Columns
 	if !columns[0].IsNotNull {
 		t.Errorf("expected column %s to be NOT NULL", columns[0].Name)
 	}
@@ -905,7 +907,7 @@ func TestRejectedNotNullCommandsLeaveTableUnchanged(t *testing.T) {
 		}
 	}
 
-	columns := engine.Tables["users"].Columns
+	columns := engine.Databases[DefaultDatabaseName].Tables["users"].Columns
 	if len(columns[0].Values) != 1 || len(columns[1].Values) != 1 {
 		t.Fatalf("expected 1 row in each column, got %d and %d", len(columns[0].Values), len(columns[1].Values))
 	}
@@ -2017,13 +2019,14 @@ func (engineTestSuite *engineDBContentTestSuite) runTestSuite(t *testing.T) {
 	sequences := getSequences(inputsToString(engineTestSuite.inputs))
 	engine := New()
 	engine.Evaluate(sequences)
+	tables := engine.Databases[DefaultDatabaseName].Tables
 
-	if len(engine.Tables) != len(engineTestSuite.expectedTableNames) {
-		t.Fatalf("Number of tables is incorrect, should be %d, got %d", len(engineTestSuite.expectedTableNames), len(engine.Tables))
+	if len(tables) != len(engineTestSuite.expectedTableNames) {
+		t.Fatalf("Number of tables is incorrect, should be %d, got %d", len(engineTestSuite.expectedTableNames), len(tables))
 	}
 
 	for _, tableName := range engineTestSuite.expectedTableNames {
-		if engine.Tables[tableName] == nil {
+		if tables[tableName] == nil {
 			t.Fatalf("Expected table '%s' does not exist", tableName)
 		}
 	}
@@ -2061,7 +2064,7 @@ func (engineTestSuite *engineTableContentTestSuite) runTestSuite(t *testing.T) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	actualTable, err := engine.getSelectResponse(selectCommand.Commands[0].(*ast.SelectCommand))
+	actualTable, err := engine.getSelectResponse(engine.Databases[DefaultDatabaseName].Tables, selectCommand.Commands[0].(*ast.SelectCommand))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -2119,4 +2122,126 @@ func getSequences(input string) *ast.Sequence {
 		log.Fatal(err)
 	}
 	return sequences
+}
+
+func TestDatabaseCommandsOutput(t *testing.T) {
+	tests := []struct {
+		input          string
+		expectedOutput string
+	}{
+		{"CREATE DATABASE db1;", "Database 'db1' has been created\n"},
+		{"CREATE DATABASE IF NOT EXISTS root;", "Database 'root' already exists, skipped\n"},
+		{"CREATE DATABASE db1; DROP DATABASE db1;", "Database 'db1' has been created\nDatabase 'db1' has been dropped\n"},
+		{"DROP DATABASE IF EXISTS db1;", "Database 'db1' doesn't exist, skipped\n"},
+		{"USE root;", "Database changed to 'root'\n"},
+		{"CREATE DATABASE Root; USE Root;", "Database 'Root' has been created\nDatabase changed to 'Root'\n"},
+	}
+
+	for i, tt := range tests {
+		output, err := New().Evaluate(getSequences(tt.input))
+		if err != nil {
+			t.Fatalf("[%d] unexpected error: %s", i, err)
+		}
+		if output != tt.expectedOutput {
+			t.Errorf("[%d] expected output:\n%q\ngot:\n%q", i, tt.expectedOutput, output)
+		}
+	}
+}
+
+func TestCurrentDatabase(t *testing.T) {
+	tests := []struct {
+		inputs                  []string
+		failingInput            string
+		expectedCurrentDatabase string
+	}{
+		{[]string{}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1;", "USE db1;"}, "", "db1"},
+		{[]string{"CREATE DATABASE db1;", "USE db1;", "CREATE DATABASE IF NOT EXISTS root;"}, "", "db1"},
+		{[]string{"CREATE DATABASE db1;", "DROP DATABASE db1;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1;", "USE db1;", "DROP DATABASE db1;"}, "", ""},
+		{[]string{"DROP DATABASE root;", "USE root;"}, "USE root;", ""},
+		{[]string{"DROP DATABASE root;", "CREATE DATABASE root;"}, "", ""},
+		{[]string{"DROP DATABASE root;", "CREATE DATABASE root;", "USE root;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1; USE db1; SELECT * FROM nope;"}, "CREATE DATABASE db1; USE db1; SELECT * FROM nope;", "db1"},
+	}
+
+	for i, tt := range tests {
+		engine := New()
+		for _, input := range tt.inputs {
+			_, err := engine.Evaluate(getSequences(input))
+			if input == tt.failingInput && err == nil {
+				t.Errorf("[%d] expected %q to fail", i, input)
+			}
+			if input != tt.failingInput && err != nil {
+				t.Errorf("[%d] unexpected error for %q: %s", i, input, err)
+			}
+		}
+		assertCurrentDatabase(t, i, engine, tt.expectedCurrentDatabase)
+	}
+}
+
+// assertCurrentDatabase creates a probe table in the database in use and checks that it landed in the expected
+// one. An empty expectedDatabase means no database is selected.
+func assertCurrentDatabase(t *testing.T, i int, engine *DbEngine, expectedDatabase string) {
+	t.Helper()
+	_, err := engine.Evaluate(getSequences("CREATE TABLE probe( one INT );"))
+	if expectedDatabase == "" {
+		var noDatabaseSelected *NoDatabaseSelectedError
+		if !errors.As(err, &noDatabaseSelected) {
+			t.Errorf("[%d] expected NoDatabaseSelectedError, got: %v", i, err)
+		}
+		return
+	}
+	if err != nil {
+		t.Errorf("[%d] expected database '%s' to be in use, got error: %s", i, expectedDatabase, err)
+		return
+	}
+	if _, err := engine.Evaluate(getSequences("USE " + expectedDatabase + "; SELECT * FROM probe;")); err != nil {
+		t.Errorf("[%d] expected probe table in database '%s', got error: %s", i, expectedDatabase, err)
+	}
+}
+
+func TestTablesAreScopedToDatabase(t *testing.T) {
+	engine := New()
+	evaluateInputs(t, engine,
+		"CREATE TABLE tbl( one INT );",
+		"INSERT INTO tbl VALUES( 1 );",
+		"CREATE DATABASE db1;",
+		"USE db1;",
+		"CREATE TABLE tbl( one TEXT );",
+		"INSERT INTO tbl VALUES( 'a' );",
+	)
+
+	rootColumn := engine.Databases[DefaultDatabaseName].Tables["tbl"].Columns[0]
+	db1Column := engine.Databases["db1"].Tables["tbl"].Columns[0]
+	if rootColumn.Type.Literal != "INT" || len(rootColumn.Values) != 1 || rootColumn.Values[0].ToString() != "1" {
+		t.Errorf("table in '%s' has been modified: %s %v", DefaultDatabaseName, rootColumn.Type.Literal, rootColumn.Values)
+	}
+	if db1Column.Type.Literal != "TEXT" || len(db1Column.Values) != 1 || db1Column.Values[0].ToString() != "a" {
+		t.Errorf("unexpected table in 'db1': %s %v", db1Column.Type.Literal, db1Column.Values)
+	}
+
+	output, err := engine.Evaluate(getSequences("USE root; SELECT * FROM tbl;"))
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if !strings.Contains(output, "|   1 |") {
+		t.Errorf("expected SELECT after USE root to read table from '%s', got:\n%s", DefaultDatabaseName, output)
+	}
+}
+
+func TestRecreatedDatabaseIsEmpty(t *testing.T) {
+	engine := New()
+	evaluateInputs(t, engine,
+		"CREATE DATABASE db1;",
+		"USE db1;",
+		"CREATE TABLE tbl( one INT );",
+		"DROP DATABASE db1;",
+		"CREATE DATABASE db1;",
+	)
+
+	if len(engine.Databases["db1"].Tables) != 0 {
+		t.Fatalf("expected recreated database to be empty, got %d tables", len(engine.Databases["db1"].Tables))
+	}
 }

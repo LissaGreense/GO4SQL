@@ -82,6 +82,40 @@ To run e2e test locally, you can run script `./e2e/e2e_test.sh` if you're in the
 
 ## FUNCTIONALITY
 
+* ***CREATE DATABASE*** - tables are grouped into databases. GO4SQL starts with a database called
+  ``root``, which is in use until you switch to another one. You can create database ``db1`` with:
+  ```sql
+  CREATE DATABASE db1;
+  ```
+  The database in use doesn't change, so switch to the new one with ``USE``.
+  Creating a database that already exists is an error, unless you add ``IF NOT EXISTS``:
+  ```sql
+  CREATE DATABASE IF NOT EXISTS db1;
+  ```
+  In that case the command is skipped.
+
+* ***USE*** - you can switch to database ``db1`` with:
+  ```sql
+  USE db1;
+  ```
+  All table commands work on the database in use, so tables with the same name can exist in
+  different databases. Database names are case-sensitive. In socket mode all clients share the
+  database in use, so ``USE`` from one client switches it for everyone.
+
+* ***DROP DATABASE*** - you can destroy database ``db1`` together with all of its tables using:
+  ```sql
+  DROP DATABASE db1;
+  ```
+  Dropping a database that doesn't exist is an error, unless you add ``IF EXISTS``:
+  ```sql
+  DROP DATABASE IF EXISTS db1;
+  ```
+  Any database can be dropped, including ``root`` and the one in use. After dropping the database
+  in use, table commands fail until you choose another one with ``USE``.
+
+  ``DATABASE`` and ``USE`` are keywords, so they can't be used in uppercase as table, column or
+  database names.
+
 * ***CREATE TABLE*** - you can create table with name ``table1`` using
   command:
   ```sql
