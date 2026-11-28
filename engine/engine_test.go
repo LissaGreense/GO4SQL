@@ -2,8 +2,10 @@ package engine
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/LissaGreense/GO4SQL/ast"
@@ -2243,5 +2245,54 @@ func TestRecreatedDatabaseIsEmpty(t *testing.T) {
 
 	if len(engine.Databases["db1"].Tables) != 0 {
 		t.Fatalf("expected recreated database to be empty, got %d tables", len(engine.Databases["db1"].Tables))
+	}
+}
+
+func TestConcurrentEvaluate(t *testing.T) {
+	engine := New()
+	evaluateInputs(t, engine, "CREATE TABLE tbl( one INT );")
+
+	const clientsCount = 8
+	const insertsPerClient = 20
+	var wg sync.WaitGroup
+	errs := make(chan error, clientsCount*(insertsPerClient*2+2))
+
+	for i := range clientsCount {
+		wg.Add(1)
+		go func(clientIndex int) {
+			defer wg.Done()
+			inputs := []string{}
+			for j := range insertsPerClient {
+				inputs = append(inputs,
+					fmt.Sprintf("INSERT INTO tbl VALUES( %d );", j),
+					"SELECT * FROM tbl WHERE one EQUAL 1 ORDER BY one ASC LIMIT 2;",
+				)
+			}
+			inputs = append(inputs,
+				fmt.Sprintf("CREATE TABLE tbl%d( one INT );", clientIndex),
+				fmt.Sprintf("CREATE DATABASE db%d;", clientIndex),
+			)
+			for _, input := range inputs {
+				if _, err := engine.Evaluate(getSequences(input)); err != nil {
+					errs <- err
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Errorf("unexpected error: %s", err)
+	}
+	tables := engine.Databases[DefaultDatabaseName].Tables
+	if rows := len(tables["tbl"].Columns[0].Values); rows != clientsCount*insertsPerClient {
+		t.Errorf("expected %d rows, got %d", clientsCount*insertsPerClient, rows)
+	}
+	if len(tables) != clientsCount+1 {
+		t.Errorf("expected %d tables, got %d", clientsCount+1, len(tables))
+	}
+	if len(engine.Databases) != clientsCount+1 {
+		t.Errorf("expected %d databases, got %d", clientsCount+1, len(engine.Databases))
 	}
 }
