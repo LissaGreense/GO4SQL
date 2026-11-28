@@ -42,9 +42,11 @@ Currently, there are 3 modes to chose from:
 
 ### Syntax errors
 
-Input is parsed as a whole before anything runs. The parser doesn't stop at the first syntax error: it skips to the
+Each input is parsed as a whole before any of it runs: the whole file in file mode, each line in stream mode, and each
+message (up to 2 KB per read) in socket mode. The parser doesn't stop at the first syntax error: it skips to the
 next `;` or command keyword (`CREATE`, `INSERT`, `UPDATE`, `SELECT`, `DELETE`, `DROP`) and keeps going, so every
-broken statement is reported at once, one error per line. If any error is found, none of the input is executed.
+broken statement in that input is reported at once, one error per line. If any error is found, none of that input is
+executed.
 
 ```sql
 CREATE TBLE tbl1( one TEXT );
@@ -58,8 +60,9 @@ syntax error, expecting: {IDENT}, got: {)}
 ```
 
 * `File Mode` prints the errors to stdout and exits with status 1.
-* `Stream Mode` prints the errors for the current line and waits for the next one.
-* `Socket Mode` sends the errors back to the client and keeps the connection open.
+* `Stream Mode` prints the errors for the current line and waits for the next one. Keep each statement on one line.
+* `Socket Mode` sends the errors back to the client and keeps the connection open. Send whole statements per message,
+  under 2 KB: a statement split across two reads is parsed as two broken halves.
 
 ## UNIT TESTS
 
