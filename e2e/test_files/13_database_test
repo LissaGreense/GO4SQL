@@ -2,6 +2,7 @@ CREATE TABLE users( name TEXT );
 INSERT INTO users VALUES( 'anna' );
 
 CREATE DATABASE shop;
+USE shop;
 CREATE TABLE users( id INT );
 INSERT INTO users VALUES( 1 );
 SELECT * FROM users;
@@ -14,6 +15,7 @@ SELECT * FROM users;
 DROP DATABASE shop;
 DROP DATABASE IF EXISTS shop;
 CREATE DATABASE shop;
+USE shop;
 CREATE TABLE IF NOT EXISTS users( id INT );
 SELECT * FROM users;
 
@@ -27,5 +29,6 @@ SELECT * FROM users;
 
 DROP DATABASE main;
 CREATE DATABASE main;
+USE main;
 CREATE TABLE users( name TEXT );
 SELECT * FROM users;

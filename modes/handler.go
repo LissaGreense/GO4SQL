@@ -2,13 +2,11 @@ package modes
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/engine"
 	"github.com/LissaGreense/GO4SQL/lexer"
 	"github.com/LissaGreense/GO4SQL/parser"
-	"io"
 	"log"
 	"net"
 	"os"
@@ -92,45 +90,35 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 	defer func(conn net.Conn) {
 		err := conn.Close()
 		if err != nil {
-			log.Println("Error:", err)
+			log.Fatal("Error:", err)
 		}
 	}(conn)
 
 	buffer := make([]byte, 2048)
 
 	for {
-		n, readErr := conn.Read(buffer)
-		if n > 0 {
-			log.Printf("Received: %s\n", buffer[:n])
+		n, err := conn.Read(buffer)
+		if err != nil && err.Error() != "EOF" {
+			log.Fatal(err.Error())
+		}
+		sequences, err := bytesToSequences(buffer)
 
-			response := evaluateSocketMessage(buffer[:n], engine)
-			if len(response) > 0 {
-				if _, err := conn.Write([]byte(response)); err != nil {
-					log.Println("Error:", err)
-					return
-				}
-			}
+		if err != nil {
+			log.Fatal(err.Error())
 		}
 
-		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) {
-				log.Println("Error:", readErr)
-			}
-			return
+		commandResult, err := engine.Evaluate(sequences)
+
+		if err != nil {
+			_, err = conn.Write([]byte(err.Error()))
+		} else if len(commandResult) > 0 {
+			_, err = conn.Write([]byte(commandResult))
 		}
-	}
-}
 
-// evaluateSocketMessage - Return the result of the message, or the error text so the client sees what went wrong
-func evaluateSocketMessage(message []byte, engine *engine.DbEngine) string {
-	sequences, err := bytesToSequences(message)
-	if err != nil {
-		return err.Error()
-	}
+		if err != nil {
+			log.Fatal(err.Error())
+		}
 
-	commandResult, err := engine.Evaluate(sequences)
-	if err != nil {
-		return err.Error()
+		log.Printf("Received: %s\n", buffer[:n])
 	}
-	return commandResult
 }

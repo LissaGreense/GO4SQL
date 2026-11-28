@@ -51,13 +51,14 @@ func TestEngineDatabaseCommandErrorHandling(t *testing.T) {
 		{"USE db1;", databaseDoesNotExist.Error()},
 		{"CREATE DATABASE db1; USE DB1;", upperCaseDatabaseDoesNotExist.Error()},
 		{"DROP DATABASE main; CREATE TABLE tbl( one INT );", noDatabaseSelected.Error()},
-		{"CREATE DATABASE db1; DROP DATABASE db1; INSERT INTO tbl VALUES( 1 );", noDatabaseSelected.Error()},
+		{"CREATE DATABASE db1; USE db1; DROP DATABASE db1; INSERT INTO tbl VALUES( 1 );", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; CREATE DATABASE db1; CREATE TABLE tbl( one INT );", noDatabaseSelected.Error()},
 		{"DROP DATABASE main; SELECT * FROM tbl;", noDatabaseSelected.Error()},
 		{"DROP DATABASE main; DROP TABLE IF EXISTS tbl;", noDatabaseSelected.Error()},
 		{"DROP DATABASE main; UPDATE tbl SET one TO 2;", noDatabaseSelected.Error()},
 		{"DROP DATABASE main; DELETE FROM tbl WHERE one EQUAL 1;", noDatabaseSelected.Error()},
 		{"DROP DATABASE main; SELECT a.one, b.one FROM a JOIN b ON a.one EQUAL b.one;", noDatabaseSelected.Error()},
-		{"CREATE TABLE tbl( one INT ); CREATE DATABASE db1; SELECT * FROM tbl;", tableInOtherDatabase.Error()},
+		{"CREATE TABLE tbl( one INT ); CREATE DATABASE db1; USE db1; SELECT * FROM tbl;", tableInOtherDatabase.Error()},
 	}
 
 	runEngineErrorHandlingSuite(t, tests)

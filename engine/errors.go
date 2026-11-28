@@ -45,7 +45,7 @@ func (m *DatabaseDoesNotExistError) Error() string {
 type NoDatabaseSelectedError struct{}
 
 func (m *NoDatabaseSelectedError) Error() string {
-	return "no database selected, choose one with USE or create one with CREATE DATABASE"
+	return "no database selected, choose one with USE"
 }
 
 // ColumnDoesNotExistError - error thrown when the user tries to make operation on an unexisting column

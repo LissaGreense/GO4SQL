@@ -1,10 +1,8 @@
 package engine
 
 import (
-	"fmt"
 	"log"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/LissaGreense/GO4SQL/ast"
@@ -2130,12 +2128,12 @@ func TestDatabaseCommandsOutput(t *testing.T) {
 		input          string
 		expectedOutput string
 	}{
-		{"CREATE DATABASE db1;", "Database 'db1' has been created\nDatabase changed to 'db1'\n"},
+		{"CREATE DATABASE db1;", "Database 'db1' has been created\n"},
 		{"CREATE DATABASE IF NOT EXISTS main;", "Database 'main' already exists, skipped\n"},
-		{"CREATE DATABASE db1; DROP DATABASE db1;", "Database 'db1' has been created\nDatabase changed to 'db1'\nDatabase 'db1' has been dropped\n"},
+		{"CREATE DATABASE db1; DROP DATABASE db1;", "Database 'db1' has been created\nDatabase 'db1' has been dropped\n"},
 		{"DROP DATABASE IF EXISTS db1;", "Database 'db1' doesn't exist, skipped\n"},
 		{"USE main;", "Database changed to 'main'\n"},
-		{"CREATE DATABASE Main;", "Database 'Main' has been created\nDatabase changed to 'Main'\n"},
+		{"CREATE DATABASE Main; USE Main;", "Database 'Main' has been created\nDatabase changed to 'Main'\n"},
 	}
 
 	for i, tt := range tests {
@@ -2156,13 +2154,15 @@ func TestCurrentDatabase(t *testing.T) {
 		expectedCurrentDatabase string
 	}{
 		{[]string{}, "", DefaultDatabaseName},
-		{[]string{"CREATE DATABASE db1;"}, "", "db1"},
-		{[]string{"CREATE DATABASE db1;", "USE main;", "CREATE DATABASE IF NOT EXISTS db1;"}, "", DefaultDatabaseName},
-		{[]string{"CREATE DATABASE db1;", "USE main;", "DROP DATABASE db1;"}, "", DefaultDatabaseName},
-		{[]string{"CREATE DATABASE db1;", "DROP DATABASE db1;"}, "", ""},
+		{[]string{"CREATE DATABASE db1;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1;", "USE db1;"}, "", "db1"},
+		{[]string{"CREATE DATABASE db1;", "USE db1;", "CREATE DATABASE IF NOT EXISTS main;"}, "", "db1"},
+		{[]string{"CREATE DATABASE db1;", "DROP DATABASE db1;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1;", "USE db1;", "DROP DATABASE db1;"}, "", ""},
 		{[]string{"DROP DATABASE main;", "USE main;"}, "USE main;", ""},
-		{[]string{"DROP DATABASE main;", "CREATE DATABASE main;"}, "", DefaultDatabaseName},
-		{[]string{"CREATE DATABASE db1; SELECT * FROM nope;"}, "CREATE DATABASE db1; SELECT * FROM nope;", "db1"},
+		{[]string{"DROP DATABASE main;", "CREATE DATABASE main;"}, "", ""},
+		{[]string{"DROP DATABASE main;", "CREATE DATABASE main;", "USE main;"}, "", DefaultDatabaseName},
+		{[]string{"CREATE DATABASE db1; USE db1; SELECT * FROM nope;"}, "CREATE DATABASE db1; USE db1; SELECT * FROM nope;", "db1"},
 	}
 
 	for i, tt := range tests {
@@ -2188,6 +2188,7 @@ func TestTablesAreScopedToDatabase(t *testing.T) {
 		"CREATE TABLE tbl( one INT );",
 		"INSERT INTO tbl VALUES( 1 );",
 		"CREATE DATABASE db1;",
+		"USE db1;",
 		"CREATE TABLE tbl( one TEXT );",
 		"INSERT INTO tbl VALUES( 'a' );",
 	)
@@ -2214,6 +2215,7 @@ func TestRecreatedDatabaseIsEmpty(t *testing.T) {
 	engine := New()
 	evaluateInputs(t, engine,
 		"CREATE DATABASE db1;",
+		"USE db1;",
 		"CREATE TABLE tbl( one INT );",
 		"DROP DATABASE db1;",
 		"CREATE DATABASE db1;",
@@ -2221,67 +2223,5 @@ func TestRecreatedDatabaseIsEmpty(t *testing.T) {
 
 	if len(engine.Databases["db1"].Tables) != 0 {
 		t.Fatalf("expected recreated database to be empty, got %d tables", len(engine.Databases["db1"].Tables))
-	}
-}
-
-func TestFailedCommandDiscardsOutput(t *testing.T) {
-	inputs := []string{
-		"CREATE TABLE tbl( one INT ); SELECT * FROM nope;",
-		"CREATE TABLE tbl( one INT ); SELECT * FROM nope; CREATE TABLE tbl2( one INT );",
-		"CREATE DATABASE db1; USE nope;",
-	}
-
-	for i, input := range inputs {
-		output, err := New().Evaluate(getSequences(input))
-		if err == nil {
-			t.Fatalf("[%d] expected error", i)
-		}
-		if output != "" {
-			t.Errorf("[%d] expected no output on error, got %q", i, output)
-		}
-	}
-}
-
-func TestConcurrentEvaluate(t *testing.T) {
-	engine := New()
-	evaluateInputs(t, engine, "CREATE TABLE tbl( one INT );")
-
-	const clientsCount = 8
-	const insertsPerClient = 20
-	var wg sync.WaitGroup
-	errs := make(chan error, clientsCount*(insertsPerClient*2+1))
-
-	for i := range clientsCount {
-		wg.Add(1)
-		go func(clientIndex int) {
-			defer wg.Done()
-			inputs := []string{}
-			for j := range insertsPerClient {
-				inputs = append(inputs,
-					fmt.Sprintf("INSERT INTO tbl VALUES( %d );", j),
-					"SELECT * FROM tbl WHERE one EQUAL 1 ORDER BY one ASC LIMIT 2;",
-				)
-			}
-			// One sequence runs under one lock, so other clients never see the switch to the new database
-			inputs = append(inputs, fmt.Sprintf("CREATE DATABASE db%d; USE main;", clientIndex))
-			for _, input := range inputs {
-				if _, err := engine.Evaluate(getSequences(input)); err != nil {
-					errs <- err
-				}
-				engine.CurrentDatabase()
-			}
-		}(i)
-	}
-	wg.Wait()
-	close(errs)
-
-	for err := range errs {
-		t.Errorf("unexpected error: %s", err)
-	}
-	if rows := len(engine.Databases[DefaultDatabaseName].Tables["tbl"].Columns[0].Values); rows != clientsCount*insertsPerClient {
-		t.Errorf("expected %d rows, got %d", clientsCount*insertsPerClient, rows)
-	}
-	if len(engine.Databases) != clientsCount+1 {
-		t.Errorf("expected %d databases, got %d", clientsCount+1, len(engine.Databases))
 	}
 }
