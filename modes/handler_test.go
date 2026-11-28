@@ -90,6 +90,53 @@ func TestHandleSocketClientWithMultipleErrors(t *testing.T) {
 	}
 }
 
+func TestHandleSocketClientDropsOnlyBrokenConnection(t *testing.T) {
+	tests := []struct {
+		name        string
+		breakClient func(t *testing.T, client net.Conn, server net.Conn)
+	}{
+		{
+			// Client disconnects before reading the response, so the write fails
+			name: "write failure",
+			breakClient: func(t *testing.T, client net.Conn, server net.Conn) {
+				if _, err := client.Write([]byte("CREATE TABLE tbl( one INT ); SELECT * FROM tbl;")); err != nil {
+					t.Fatal(err)
+				}
+				_ = client.Close()
+			},
+		},
+		{
+			name: "read failure",
+			breakClient: func(t *testing.T, client net.Conn, server net.Conn) {
+				if err := server.SetReadDeadline(time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			done := make(chan struct{})
+
+			go func() {
+				// log.Fatal here would exit the whole test binary instead of returning
+				handleSocketClient(server, engine.New())
+				close(done)
+			}()
+			tt.breakClient(t, client, server)
+
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Fatal("Socket handler didn't drop the broken connection")
+			}
+		})
+	}
+}
+
 func expectSocketResponse(t *testing.T, client net.Conn, request string, expectedResponse string) {
 	t.Helper()
 	if err := client.SetDeadline(time.Now().Add(time.Second)); err != nil {

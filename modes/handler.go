@@ -101,7 +101,7 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 	defer func(conn net.Conn) {
 		err := conn.Close()
 		if err != nil {
-			log.Fatal("Error:", err)
+			log.Printf("Error closing connection %s: %v\n", conn.RemoteAddr(), err)
 		}
 	}(conn)
 
@@ -113,7 +113,9 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 			return
 		}
 		if err != nil && !errors.Is(err, io.EOF) {
-			log.Fatal(err.Error())
+			// A broken client (e.g. connection reset) only drops its own connection
+			log.Printf("Dropping connection %s, read failed: %v\n", conn.RemoteAddr(), err)
+			return
 		}
 		sequences, err := bytesToSequences(buffer[:n])
 
@@ -128,7 +130,8 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 		}
 
 		if err != nil {
-			log.Fatal(err.Error())
+			log.Printf("Dropping connection %s, write failed: %v\n", conn.RemoteAddr(), err)
+			return
 		}
 
 		log.Printf("Received: %s\n", buffer[:n])
