@@ -209,15 +209,13 @@ func TestFailedStatementsLeaveTablesUnchanged(t *testing.T) {
 		)
 	}
 
-	// Changes is a map, so a partial write of the valid b=5 can only happen when the map visits
-	// b before a; repeat so at least one run takes that order.
-	for i := 0; i < 50; i++ {
-		tests = append(tests, badStatement{
-			name:  "UPDATE valid and wrong-type SET, run " + strconv.Itoa(i),
-			setup: []string{"CREATE TABLE t( a INT, b INT );", "INSERT INTO t VALUES( 1, 2 );"},
-			bad:   "UPDATE t SET b TO 5, a TO 3.14;",
-		})
-	}
+	// SET values are checked in declaration order, so the valid column must come first for a
+	// write-as-you-validate UPDATE to leave a=5 behind.
+	tests = append(tests, badStatement{
+		name:  "UPDATE valid then wrong-type SET",
+		setup: []string{"CREATE TABLE t( a INT, b INT );", "INSERT INTO t VALUES( 1, 2 );"},
+		bad:   "UPDATE t SET a TO 5, b TO 3.14;",
+	})
 
 	// NOT, NOTIN and NOT LIKE with a misfit match every row, and OR TRUE / AND TRUE hide the bad side,
 	// so a per-row check alone would let these DELETEs wipe the table.

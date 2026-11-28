@@ -46,8 +46,9 @@ func declaredTarget(columnType token.Type) SupportedTypes {
 	}
 }
 
-// displayValue renders a value token for error messages, re-adding the quotes the lexer
-// strips from strings so 'x' and x stay distinguishable from the literal 5.
+// displayValue renders a value token for error messages, quoting every non-number so text
+// stays distinguishable from the literal 5. The lexer gives 'x' and bare x the same token, so
+// both print as 'x'.
 func displayValue(t token.Token) string {
 	if t.Type == token.LITERAL {
 		return t.Literal
