@@ -40,6 +40,27 @@ Currently, there are 3 modes to chose from:
    choose port different other than that, for example equal to `1444`, go with:
    `./GO4SQL -socket -port 1444`
 
+### Syntax errors
+
+Input is parsed as a whole before anything runs. The parser doesn't stop at the first syntax error: it skips to the
+next `;` or command keyword (`CREATE`, `INSERT`, `UPDATE`, `SELECT`, `DELETE`, `DROP`) and keeps going, so every
+broken statement is reported at once, one error per line. If any error is found, none of the input is executed.
+
+```sql
+CREATE TBLE tbl1( one TEXT );
+CREATE TABLE tbl2( two INT );
+CREATE TABLE tbl3( three INT, );
+```
+
+```
+syntax error, expecting: {TABLE}, got: {IDENT}
+syntax error, expecting: {IDENT}, got: {)}
+```
+
+* `File Mode` prints the errors to stdout and exits with status 1.
+* `Stream Mode` prints the errors for the current line and waits for the next one.
+* `Socket Mode` sends the errors back to the client and keeps the connection open.
+
 ## UNIT TESTS
 
 To run all the tests locally paste this in root directory:

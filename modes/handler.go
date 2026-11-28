@@ -2,11 +2,13 @@ package modes
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/engine"
 	"github.com/LissaGreense/GO4SQL/lexer"
 	"github.com/LissaGreense/GO4SQL/parser"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -21,7 +23,8 @@ func HandleFileMode(filePath string, engine *engine.DbEngine) error {
 	}
 	sequences, err := bytesToSequences(content)
 	if err != nil {
-		return err
+		fmt.Println(err)
+		return fmt.Errorf("parsing failed with %d syntax error(s)", countErrors(err))
 	}
 	evaluate, err := engine.Evaluate(sequences)
 	if err != nil {
@@ -38,7 +41,7 @@ func HandleStreamMode(engine *engine.DbEngine) error {
 	for reader.Scan() {
 		sequences, err := bytesToSequences(reader.Bytes())
 		if err != nil {
-			fmt.Print(err)
+			fmt.Println(err)
 		} else {
 			evaluate, err := engine.Evaluate(sequences)
 			if err != nil {
@@ -86,6 +89,14 @@ func bytesToSequences(content []byte) (*ast.Sequence, error) {
 	return sequences, err
 }
 
+// countErrors - Return how many errors are wrapped in err (parser joins all syntax errors into one)
+func countErrors(err error) int {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return len(joined.Unwrap())
+	}
+	return 1
+}
+
 func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 	defer func(conn net.Conn) {
 		err := conn.Close()
@@ -98,18 +109,19 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 
 	for {
 		n, err := conn.Read(buffer)
-		if err != nil && err.Error() != "EOF" {
+		if n == 0 && errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil && !errors.Is(err, io.EOF) {
 			log.Fatal(err.Error())
 		}
-		sequences, err := bytesToSequences(buffer)
+		sequences, err := bytesToSequences(buffer[:n])
 
+		var commandResult string
 		if err != nil {
-			log.Fatal(err.Error())
-		}
-
-		commandResult, err := engine.Evaluate(sequences)
-
-		if err != nil {
+			// Report every syntax error to the client, one per line, and keep serving
+			_, err = conn.Write([]byte(err.Error() + "\n"))
+		} else if commandResult, err = engine.Evaluate(sequences); err != nil {
 			_, err = conn.Write([]byte(err.Error()))
 		} else if len(commandResult) > 0 {
 			_, err = conn.Write([]byte(commandResult))

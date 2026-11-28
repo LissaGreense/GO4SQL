@@ -1,0 +1,6 @@
+syntax error, expecting: {TABLE}, got: {IDENT}
+syntax error, expecting: {IDENT}, got: {)}
+syntax error, expecting: {INTO}, got: {IDENT}
+syntax error, expecting: {*, IDENT, MAX, MIN, SUM, AVG, COUNT}, got: {FROM}
+syntax error, expecting: {;, ORDER}, got: {DELETE}
+syntax error, expecting: {IDENT}, got: {;}
