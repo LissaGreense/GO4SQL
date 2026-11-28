@@ -778,7 +778,7 @@ func TestSelectWithWhereEqualToFalse(t *testing.T) {
 	engineTestSuite.runTestSuite(t)
 }
 
-// TestFilterTypeCheckAcceptsNullAndMatchingTypes - NULL fits every type (ADR 0002), so the
+// TestFilterTypeCheckAcceptsNullAndMatchingTypes - NULL fits every type, so the
 // pre-scan check must let these through and leave row evaluation to decide the result.
 func TestFilterTypeCheckAcceptsNullAndMatchingTypes(t *testing.T) {
 	create := []string{"CREATE TABLE tb1( one TEXT, two INT );"}

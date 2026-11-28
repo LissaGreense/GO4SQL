@@ -8,7 +8,7 @@ import (
 )
 
 // checkFilter rejects a filter that the statement and the declared schema alone make invalid,
-// before any row is read (ADR 0002). Row evaluation can't be trusted with this: it never runs on
+// before any row is read. Row evaluation can't be trusted with this: it never runs on
 // an empty table, NULLs compare unequal without erroring, and AND/OR skip a side.
 //
 // Missing columns are reported before type errors. Unknown conditions, operations and expression
