@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/lexer"
 	"github.com/LissaGreense/GO4SQL/token"
@@ -11,9 +12,10 @@ import (
 // Parser - Contain token that is currently analyzed by parser and the next one. Lexer is used to tokenize the client
 // text input.
 type Parser struct {
-	lexer        lexer.Lexer
-	currentToken token.Token
-	peekToken    token.Token
+	lexer          lexer.Lexer
+	currentToken   token.Token
+	peekToken      token.Token
+	consumedTokens int
 }
 
 // New - Return new Parser struct
@@ -31,6 +33,33 @@ func New(lexer *lexer.Lexer) *Parser {
 func (parser *Parser) nextToken() {
 	parser.currentToken = parser.peekToken
 	parser.peekToken = parser.lexer.NextToken()
+	parser.consumedTokens++
+}
+
+// isStatementStart - Check if token type begins a standalone command (clauses like WHERE or ORDER BY don't count)
+func isStatementStart(tokenType token.Type) bool {
+	switch tokenType {
+	case token.CREATE, token.INSERT, token.UPDATE, token.SELECT, token.DELETE, token.DROP:
+		return true
+	}
+	return false
+}
+
+// skipToNextStatement - Recover from a syntax error by moving past the rest of the broken statement.
+// Stops after the next token.SEMICOLON, or before the next command keyword, or at token.EOF.
+func (parser *Parser) skipToNextStatement(statementStart int) {
+	// Guarantee progress when the error was raised before anything was consumed
+	if parser.consumedTokens == statementStart && parser.currentToken.Type != token.EOF {
+		parser.nextToken()
+	}
+
+	for parser.currentToken.Type != token.EOF &&
+		parser.currentToken.Type != token.SEMICOLON &&
+		!isStatementStart(parser.currentToken.Type) {
+		parser.nextToken()
+	}
+
+	parser.skipIfCurrentTokenIsSemicolon()
 }
 
 // validateTokenAndSkip - Check if current token type is appearing in provided expectedTokens array then move to the next token
@@ -155,6 +184,12 @@ func (parser *Parser) parseCreateCommand() (ast.Command, error) {
 
 		// Skip token.COMMA
 		parser.nextToken()
+
+		// A comma must be followed by another column definition
+		err = validateToken(parser.currentToken.Type, []token.Type{token.IDENT})
+		if err != nil {
+			return nil, err
+		}
 	}
 	// End of inside Paren
 
@@ -1096,13 +1131,17 @@ func (parser *Parser) parseDatabaseName() (ast.Identifier, error) {
 // ParseSequence - Return ast.Sequence (sequence of commands) created from client input after tokenization
 //
 // Parse tokens returned by lexer to structures defines in ast package, and it's responsible for syntax validation.
+// Parsing continues after a syntax error so that every broken statement is reported. All errors are returned
+// together via errors.Join (one message per line), and the sequence is nil if any error was found.
 func (parser *Parser) ParseSequence() (*ast.Sequence, error) {
 	// Create variable holding sequence/commands
 	sequence := &ast.Sequence{}
+	var errs []error
 
 	for parser.currentToken.Type != token.EOF {
 		var command ast.Command
 		var err error
+		statementStart := parser.consumedTokens
 		switch parser.currentToken.Type {
 		case token.CREATE:
 			command, err = parser.parseCreateCommand()
@@ -1129,17 +1168,23 @@ func (parser *Parser) ParseSequence() (*ast.Sequence, error) {
 		case token.JOIN, token.LEFT, token.RIGHT, token.INNER, token.FULL:
 			err = parser.updateSelectCommandWithJoinConstraints(sequence)
 		default:
-			return nil, &SyntaxInvalidCommandError{invalidCommand: parser.currentToken.Literal}
+			err = &SyntaxInvalidCommandError{invalidCommand: parser.currentToken.Literal}
 		}
 
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			parser.skipToNextStatement(statementStart)
+			continue
 		}
 
 		// Add command to the list of parsed commands
 		if command != nil {
 			sequence.Commands = append(sequence.Commands, command)
 		}
+	}
+
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	return sequence, nil
 }

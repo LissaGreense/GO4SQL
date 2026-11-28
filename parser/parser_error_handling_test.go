@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"github.com/LissaGreense/GO4SQL/lexer"
 	"github.com/LissaGreense/GO4SQL/token"
 	"testing"
@@ -23,6 +24,7 @@ func TestParseCreateCommandErrorHandling(t *testing.T) {
 	noSemicolon := SyntaxError{[]string{token.SEMICOLON}, ""}
 	notWithoutNull := SyntaxError{[]string{token.NULL}, token.COMMA}
 	notNullWithoutType := SyntaxError{[]string{token.TEXT, token.INT}, token.NOT}
+	trailingComma := SyntaxError{[]string{token.IDENT}, token.RPAREN}
 
 	tests := []errorHandlingTestSuite{
 		{"CREATE TABLE IF EXISTS tbl(one TEXT);", ifExistsOnCreate.Error()},
@@ -36,6 +38,7 @@ func TestParseCreateCommandErrorHandling(t *testing.T) {
 		{"CREATE TABLE tbl (one TEXT, two INT)", noSemicolon.Error()},
 		{"CREATE TABLE tbl (one TEXT NOT, two INT);", notWithoutNull.Error()},
 		{"CREATE TABLE tbl (one NOT NULL, two INT);", notNullWithoutType.Error()},
+		{"CREATE TABLE tbl (one TEXT, two INT, );", trailingComma.Error()},
 	}
 
 	runParserErrorHandlingSuite(t, tests)
@@ -160,7 +163,7 @@ func TestParseUpdateCommandErrorHandling(t *testing.T) {
 		{"UPDATE table SET column_name_1;", noToKeyword.Error()},
 		{"UPDATE table SET column_name_1 TO;", noSecondIdentOrLiteralForValue.Error()},
 		{"UPDATE table SET column_name_1 TO 2 column_name_1 TO 3;", noCommaBetweenValues.Error()},
-		{"UPDATE table SET column_name_1 TO 'new_value_1' SELECT;", noWhereOrSemicolon.Error()},
+		{"UPDATE table SET column_name_1 TO 'new_value_1' SELECT * FROM tbl;", noWhereOrSemicolon.Error()},
 		{"UPDATE table SET column_name_1 TO new_value_1'", noLeftApostrophe.Error()},
 		{"UPDATE table SET column_name_1 TO 'new_value_1", noRightApostrophe.Error()},
 	}
@@ -324,6 +327,101 @@ func TestPeriodInIdentWhileCreatingTableErrorHandling(t *testing.T) {
 	}
 
 	runParserErrorHandlingSuite(t, tests)
+}
+
+func TestParseSequenceMultipleErrorsHandling(t *testing.T) {
+	createWithoutTableKeyword := &SyntaxError{[]string{token.TABLE}, token.IDENT}
+	createWithTrailingComma := &SyntaxError{[]string{token.IDENT}, token.RPAREN}
+	insertWithoutInto := &SyntaxError{[]string{token.INTO}, token.IDENT}
+	createWithoutSemicolon := &SyntaxError{[]string{token.SEMICOLON}, token.INSERT}
+	selectWithoutColumns := &SyntaxError{[]string{token.ASTERISK, token.IDENT, token.MAX, token.MIN, token.SUM, token.AVG, token.COUNT}, token.FROM}
+	dropWithoutTableName := &SyntaxError{[]string{token.IDENT}, token.SEMICOLON}
+	invalidCommand := &SyntaxInvalidCommandError{invalidCommand: token.TABLE}
+	whereWithoutPredecessor := &NoPredecessorParserError{command: token.WHERE}
+	updateWithoutSet := &SyntaxError{[]string{token.SET}, token.IDENT}
+	deleteWithoutWhere := &SyntaxError{[]string{token.WHERE}, token.SEMICOLON}
+	updateWithoutSemicolon := &SyntaxError{[]string{token.SEMICOLON, token.WHERE}, token.SELECT}
+	selectWithoutColumnsAtSemicolon := &SyntaxError{[]string{token.ASTERISK, token.IDENT, token.MAX, token.MIN, token.SUM, token.AVG, token.COUNT}, token.SEMICOLON}
+
+	tests := []errorHandlingTestSuite{
+		{
+			"CREATE TBLE tbl1( one TEXT ); CREATE TABLE tbl2( two INT ); CREATE TABLE tbl3( three INT, );",
+			errors.Join(createWithoutTableKeyword, createWithTrailingComma).Error(),
+		},
+		{
+			"CREATE tbl( one TEXT ); INSERT tbl VALUES( 'hello' );",
+			errors.Join(createWithoutTableKeyword, insertWithoutInto).Error(),
+		},
+		{
+			// Missing semicolon: recovery stops before the next command keyword instead of swallowing it
+			"CREATE TABLE tbl( one INT ) INSERT tbl VALUES( 1 );",
+			errors.Join(createWithoutSemicolon, insertWithoutInto).Error(),
+		},
+		{
+			"TABLE tbl; WHERE one EQUAL 1; SELECT FROM tbl WHERE one EQUAL 1; DROP TABLE ;",
+			errors.Join(invalidCommand, whereWithoutPredecessor, selectWithoutColumns, dropWithoutTableName).Error(),
+		},
+		{
+			"UPDATE tbl one TO 1; SELECT * FROM tbl; DELETE FROM tbl;",
+			errors.Join(updateWithoutSet, deleteWithoutWhere).Error(),
+		},
+		{
+			// Recovery stops at the SELECT keyword, so the broken "SELECT;" after it is reported too
+			"UPDATE table SET column_name_1 TO 'new_value_1' SELECT;",
+			errors.Join(updateWithoutSemicolon, selectWithoutColumnsAtSemicolon).Error(),
+		},
+	}
+
+	runParserErrorHandlingSuite(t, tests)
+}
+
+func TestParseSequenceErrorRecoveryHandling(t *testing.T) {
+	createWithoutTableKeyword := &SyntaxError{[]string{token.TABLE}, token.IDENT}
+	selectWithoutColumns := &SyntaxError{[]string{token.ASTERISK, token.IDENT, token.MAX, token.MIN, token.SUM, token.AVG, token.COUNT}, token.FROM}
+	noAscDesc := &SyntaxError{[]string{token.ASC, token.DESC}, token.SEMICOLON}
+	insertNoRightApostrophe := &NoApostropheOnRightParserError{ident: "hello); SELECT * FROM tbl;"}
+
+	// Each input has exactly one broken statement followed by valid ones, so only one error may be reported
+	tests := []errorHandlingTestSuite{
+		{
+			"CREATE TBLE tbl( one INT ); CREATE TABLE tbl( one INT ); INSERT INTO tbl VALUES( 1 ); SELECT * FROM tbl WHERE one EQUAL 1 ORDER BY one ASC LIMIT 1 OFFSET 0;",
+			createWithoutTableKeyword.Error(),
+		},
+		{
+			// Clauses of a broken SELECT are skipped, so they don't fail with "can't be used without predecessor"
+			"SELECT FROM tbl WHERE one EQUAL 1 ORDER BY one ASC LIMIT 1; SELECT * FROM tbl WHERE one EQUAL 1;",
+			selectWithoutColumns.Error(),
+		},
+		{
+			// A broken clause discards the rest of its statement only
+			"SELECT * FROM tbl ORDER BY one; DELETE FROM tbl WHERE one EQUAL 1; DROP TABLE tbl;",
+			noAscDesc.Error(),
+		},
+		{
+			// An unclosed apostrophe swallows the rest of the input, which yields a single error
+			"INSERT INTO tbl VALUES( 'hello); SELECT * FROM tbl;",
+			insertNoRightApostrophe.Error(),
+		},
+	}
+
+	runParserErrorHandlingSuite(t, tests)
+}
+
+func TestParseSequenceReturnsNoSequenceOnError(t *testing.T) {
+	input := "CREATE TABLE tbl( one INT ); CREATE TBLE tbl2( one INT ); INSERT INTO tbl VALUES( 1 );"
+	sequence, err := New(lexer.RunLexer(input)).ParseSequence()
+
+	if err == nil {
+		t.Fatalf("Was expecting error from parser but there was none")
+	}
+	if sequence != nil {
+		t.Fatalf("Was expecting no sequence when parsing failed, but got %d commands", len(sequence.Commands))
+	}
+
+	var syntaxError *SyntaxError
+	if !errors.As(err, &syntaxError) {
+		t.Fatalf("Was expecting joined error to unwrap to *SyntaxError, got: %T", err)
+	}
 }
 
 func runParserErrorHandlingSuite(t *testing.T, suite []errorHandlingTestSuite) {

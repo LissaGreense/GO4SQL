@@ -2,11 +2,13 @@ package modes
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/engine"
 	"github.com/LissaGreense/GO4SQL/lexer"
 	"github.com/LissaGreense/GO4SQL/parser"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -21,7 +23,8 @@ func HandleFileMode(filePath string, engine *engine.DbEngine) error {
 	}
 	sequences, err := bytesToSequences(content)
 	if err != nil {
-		return err
+		fmt.Println(err)
+		return fmt.Errorf("parsing failed with %d syntax error(s)", countErrors(err))
 	}
 	evaluate, err := engine.Evaluate(sequences)
 	if err != nil {
@@ -38,7 +41,7 @@ func HandleStreamMode(engine *engine.DbEngine) error {
 	for reader.Scan() {
 		sequences, err := bytesToSequences(reader.Bytes())
 		if err != nil {
-			fmt.Print(err)
+			fmt.Println(err)
 		} else {
 			evaluate, err := engine.Evaluate(sequences)
 			if err != nil {
@@ -86,11 +89,19 @@ func bytesToSequences(content []byte) (*ast.Sequence, error) {
 	return sequences, err
 }
 
+// countErrors - Return how many errors are wrapped in err (parser joins all syntax errors into one)
+func countErrors(err error) int {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return len(joined.Unwrap())
+	}
+	return 1
+}
+
 func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 	defer func(conn net.Conn) {
 		err := conn.Close()
 		if err != nil {
-			log.Fatal("Error:", err)
+			log.Printf("Error closing connection %s: %v\n", conn.RemoteAddr(), err)
 		}
 	}(conn)
 
@@ -98,25 +109,29 @@ func handleSocketClient(conn net.Conn, engine *engine.DbEngine) {
 
 	for {
 		n, err := conn.Read(buffer)
-		if err != nil && err.Error() != "EOF" {
-			log.Fatal(err.Error())
+		if n == 0 && errors.Is(err, io.EOF) {
+			return
 		}
-		sequences, err := bytesToSequences(buffer)
-
-		if err != nil {
-			log.Fatal(err.Error())
+		if err != nil && !errors.Is(err, io.EOF) {
+			// A broken client (e.g. connection reset) only drops its own connection
+			log.Printf("Dropping connection %s, read failed: %v\n", conn.RemoteAddr(), err)
+			return
 		}
+		sequences, err := bytesToSequences(buffer[:n])
 
-		commandResult, err := engine.Evaluate(sequences)
-
+		var commandResult string
 		if err != nil {
+			// Report every syntax error to the client, one per line, and keep serving
+			_, err = conn.Write([]byte(err.Error() + "\n"))
+		} else if commandResult, err = engine.Evaluate(sequences); err != nil {
 			_, err = conn.Write([]byte(err.Error()))
 		} else if len(commandResult) > 0 {
 			_, err = conn.Write([]byte(commandResult))
 		}
 
 		if err != nil {
-			log.Fatal(err.Error())
+			log.Printf("Dropping connection %s, write failed: %v\n", conn.RemoteAddr(), err)
+			return
 		}
 
 		log.Printf("Received: %s\n", buffer[:n])
