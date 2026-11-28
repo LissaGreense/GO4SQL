@@ -1,0 +1,31 @@
+CREATE TABLE users( name TEXT );
+INSERT INTO users VALUES( 'anna' );
+
+CREATE DATABASE shop;
+CREATE TABLE users( id INT );
+INSERT INTO users VALUES( 1 );
+SELECT * FROM users;
+
+USE main;
+SELECT * FROM users;
+CREATE DATABASE IF NOT EXISTS shop;
+SELECT * FROM users;
+
+DROP DATABASE shop;
+DROP DATABASE IF EXISTS shop;
+CREATE DATABASE shop;
+CREATE TABLE IF NOT EXISTS users( id INT );
+SELECT * FROM users;
+
+CREATE DATABASE warehouse;
+USE shop;
+INSERT INTO users VALUES( 2 );
+USE warehouse;
+CREATE TABLE users( login TEXT );
+USE shop;
+SELECT * FROM users;
+
+DROP DATABASE main;
+CREATE DATABASE main;
+CREATE TABLE users( name TEXT );
+SELECT * FROM users;

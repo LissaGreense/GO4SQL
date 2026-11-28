@@ -21,6 +21,33 @@ func (m *TableDoesNotExistError) Error() string {
 	return "table with the name of " + m.tableName + " doesn't exist"
 }
 
+// DatabaseAlreadyExistsError - error thrown when a user tries to create database using name that already
+// exists in the engine
+type DatabaseAlreadyExistsError struct {
+	databaseName string
+}
+
+func (m *DatabaseAlreadyExistsError) Error() string {
+	return "database with the name of " + m.databaseName + " already exists"
+}
+
+// DatabaseDoesNotExistError - error thrown when the user tries to make operation on an unexisting database
+type DatabaseDoesNotExistError struct {
+	databaseName string
+}
+
+func (m *DatabaseDoesNotExistError) Error() string {
+	return "database with the name of " + m.databaseName + " doesn't exist"
+}
+
+// NoDatabaseSelectedError - error thrown when the user tries to make operation on a table after the database
+// in use has been dropped and no other one has been selected
+type NoDatabaseSelectedError struct{}
+
+func (m *NoDatabaseSelectedError) Error() string {
+	return "no database selected, choose one with USE or create one with CREATE DATABASE"
+}
+
 // ColumnDoesNotExistError - error thrown when the user tries to make operation on an unexisting column
 type ColumnDoesNotExistError struct {
 	tableName  string

@@ -353,6 +353,40 @@ func TestIfExistsClauses(t *testing.T) {
 	runLexerTestSuite(t, input, tests)
 }
 
+func TestDatabaseStatements(t *testing.T) {
+	input := `CREATE DATABASE IF NOT EXISTS db1;
+			USE db1;
+			DROP DATABASE IF EXISTS database;
+			USE use;`
+	tests := []struct {
+		expectedType    token.Type
+		expectedLiteral string
+	}{
+		{token.CREATE, "CREATE"},
+		{token.DATABASE, "DATABASE"},
+		{token.IF, "IF"},
+		{token.NOT, "NOT"},
+		{token.EXISTS, "EXISTS"},
+		{token.IDENT, "db1"},
+		{token.SEMICOLON, ";"},
+		{token.USE, "USE"},
+		{token.IDENT, "db1"},
+		{token.SEMICOLON, ";"},
+		{token.DROP, "DROP"},
+		{token.DATABASE, "DATABASE"},
+		{token.IF, "IF"},
+		{token.EXISTS, "EXISTS"},
+		{token.IDENT, "database"},
+		{token.SEMICOLON, ";"},
+		{token.USE, "USE"},
+		{token.IDENT, "use"},
+		{token.SEMICOLON, ";"},
+		{token.EOF, ""},
+	}
+
+	runLexerTestSuite(t, input, tests)
+}
+
 func TestLimitAndOffsetStatement(t *testing.T) {
 	input := `LIMIT 5 OFFSET 6;`
 	tests := []struct {

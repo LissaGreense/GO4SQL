@@ -34,6 +34,35 @@ func TestEngineDropCommandErrorHandling(t *testing.T) {
 	runEngineErrorHandlingSuite(t, tests)
 }
 
+func TestEngineDatabaseCommandErrorHandling(t *testing.T) {
+	databaseAlreadyExists := DatabaseAlreadyExistsError{"db1"}
+	mainAlreadyExists := DatabaseAlreadyExistsError{DefaultDatabaseName}
+	databaseDoesNotExist := DatabaseDoesNotExistError{"db1"}
+	upperCaseDatabaseDoesNotExist := DatabaseDoesNotExistError{"DB1"}
+	noDatabaseSelected := NoDatabaseSelectedError{}
+	tableInOtherDatabase := TableDoesNotExistError{"tbl"}
+
+	tests := []errorHandlingTestSuite{
+		{"CREATE DATABASE db1; CREATE DATABASE db1;", databaseAlreadyExists.Error()},
+		{"CREATE DATABASE main;", mainAlreadyExists.Error()},
+		{"DROP DATABASE db1;", databaseDoesNotExist.Error()},
+		{"CREATE DATABASE db1; DROP DATABASE db1; DROP DATABASE db1;", databaseDoesNotExist.Error()},
+		{"DROP DATABASE IF EXISTS nope; DROP DATABASE db1;", databaseDoesNotExist.Error()},
+		{"USE db1;", databaseDoesNotExist.Error()},
+		{"CREATE DATABASE db1; USE DB1;", upperCaseDatabaseDoesNotExist.Error()},
+		{"DROP DATABASE main; CREATE TABLE tbl( one INT );", noDatabaseSelected.Error()},
+		{"CREATE DATABASE db1; DROP DATABASE db1; INSERT INTO tbl VALUES( 1 );", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; SELECT * FROM tbl;", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; DROP TABLE IF EXISTS tbl;", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; UPDATE tbl SET one TO 2;", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; DELETE FROM tbl WHERE one EQUAL 1;", noDatabaseSelected.Error()},
+		{"DROP DATABASE main; SELECT a.one, b.one FROM a JOIN b ON a.one EQUAL b.one;", noDatabaseSelected.Error()},
+		{"CREATE TABLE tbl( one INT ); CREATE DATABASE db1; SELECT * FROM tbl;", tableInOtherDatabase.Error()},
+	}
+
+	runEngineErrorHandlingSuite(t, tests)
+}
+
 func TestEngineInsertCommandErrorHandling(t *testing.T) {
 	tableDoNotExistError := TableDoesNotExistError{"table1"}
 	invalidNumberOfParametersError := InvalidNumberOfParametersError{expectedNumber: 2, actualNumber: 1, commandName: token.INSERT}

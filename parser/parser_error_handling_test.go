@@ -14,7 +14,7 @@ type errorHandlingTestSuite struct {
 func TestParseCreateCommandErrorHandling(t *testing.T) {
 	ifExistsOnCreate := SyntaxError{[]string{token.NOT}, token.EXISTS}
 	ifNotWithoutExists := SyntaxError{[]string{token.EXISTS}, token.IDENT}
-	noTableKeyword := SyntaxError{[]string{token.TABLE}, token.IDENT}
+	noTableKeyword := SyntaxError{[]string{token.TABLE, token.DATABASE}, token.IDENT}
 	noTableName := SyntaxError{[]string{token.IDENT}, token.LPAREN}
 	noLeftParen := SyntaxError{[]string{token.LPAREN}, token.IDENT}
 	noRightParen := SyntaxError{[]string{token.RPAREN}, token.SEMICOLON}
@@ -42,8 +42,64 @@ func TestParseCreateCommandErrorHandling(t *testing.T) {
 
 }
 
+func TestParseCreateDatabaseCommandErrorHandling(t *testing.T) {
+	ifExistsOnCreate := SyntaxError{[]string{token.NOT}, token.EXISTS}
+	ifNotWithoutExists := SyntaxError{[]string{token.EXISTS}, token.IDENT}
+	noDatabaseName := SyntaxError{[]string{token.IDENT}, token.SEMICOLON}
+	invalidName := SyntaxError{[]string{token.IDENT}, token.LITERAL}
+	noSemicolon := SyntaxError{[]string{token.SEMICOLON}, ""}
+	extraToken := SyntaxError{[]string{token.SEMICOLON}, token.LPAREN}
+	illegalPeriod := IllegalPeriodInIdentParserError{name: "db.one"}
+
+	tests := []errorHandlingTestSuite{
+		{"CREATE DATABASE IF EXISTS db1;", ifExistsOnCreate.Error()},
+		{"CREATE DATABASE IF NOT db1;", ifNotWithoutExists.Error()},
+		{"CREATE DATABASE ;", noDatabaseName.Error()},
+		{"CREATE DATABASE 2;", invalidName.Error()},
+		{"CREATE DATABASE db1", noSemicolon.Error()},
+		{"CREATE DATABASE db1( one TEXT );", extraToken.Error()},
+		{"CREATE DATABASE db.one;", illegalPeriod.Error()},
+	}
+
+	runParserErrorHandlingSuite(t, tests)
+}
+
+func TestParseDropDatabaseCommandErrorHandling(t *testing.T) {
+	ifNotExistsOnDrop := SyntaxError{[]string{token.EXISTS}, token.NOT}
+	ifWithoutExists := SyntaxError{[]string{token.EXISTS}, token.IDENT}
+	noDatabaseName := SyntaxError{[]string{token.IDENT}, token.SEMICOLON}
+	noSemicolon := SyntaxError{[]string{token.SEMICOLON}, ""}
+	illegalPeriod := IllegalPeriodInIdentParserError{name: "db.one"}
+
+	tests := []errorHandlingTestSuite{
+		{"DROP DATABASE IF NOT EXISTS db1;", ifNotExistsOnDrop.Error()},
+		{"DROP DATABASE IF db1;", ifWithoutExists.Error()},
+		{"DROP DATABASE ;", noDatabaseName.Error()},
+		{"DROP DATABASE db1", noSemicolon.Error()},
+		{"DROP DATABASE db.one;", illegalPeriod.Error()},
+	}
+
+	runParserErrorHandlingSuite(t, tests)
+}
+
+func TestParseUseCommandErrorHandling(t *testing.T) {
+	noDatabaseName := SyntaxError{[]string{token.IDENT}, token.SEMICOLON}
+	databaseKeywordInsteadOfName := SyntaxError{[]string{token.IDENT}, token.DATABASE}
+	noSemicolon := SyntaxError{[]string{token.SEMICOLON}, ""}
+	illegalPeriod := IllegalPeriodInIdentParserError{name: "db.one"}
+
+	tests := []errorHandlingTestSuite{
+		{"USE ;", noDatabaseName.Error()},
+		{"USE DATABASE db1;", databaseKeywordInsteadOfName.Error()},
+		{"USE db1", noSemicolon.Error()},
+		{"USE db.one;", illegalPeriod.Error()},
+	}
+
+	runParserErrorHandlingSuite(t, tests)
+}
+
 func TestParseDropCommandErrorHandling(t *testing.T) {
-	missingTableKeywordError := SyntaxError{expecting: []string{token.TABLE}, got: token.IDENT}
+	missingTableKeywordError := SyntaxError{expecting: []string{token.TABLE, token.DATABASE}, got: token.IDENT}
 	missingDropKeywordError := SyntaxInvalidCommandError{token.TABLE}
 	missingSemicolonError := &SyntaxError{expecting: []string{token.SEMICOLON}, got: ""}
 	invalidIdentError := &SyntaxError{expecting: []string{token.IDENT}, got: token.LITERAL}

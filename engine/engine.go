@@ -7,103 +7,242 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/LissaGreense/GO4SQL/ast"
 	"github.com/LissaGreense/GO4SQL/token"
 )
 
+// DefaultDatabaseName - name of the database that exists and is selected when the engine starts
+const DefaultDatabaseName = "main"
+
+// DbEngine - holds all databases and remembers which one is currently in use. It is shared between socket
+// clients, so access is guarded by mu.
 type DbEngine struct {
+	Databases       Databases
+	currentDatabase string // empty when the database in use has been dropped
+	mu              sync.RWMutex
+}
+
+// Databases - databases stored in the engine, keyed by name
+type Databases map[string]*Database
+
+// Database - named group of tables
+type Database struct {
 	Tables Tables
 }
+
+// Tables - tables stored in a database, keyed by name
 type Tables map[string]*Table
 
-// New Return new DbEngine struct
+// New Return new DbEngine struct with the default database created and selected
 func New() *DbEngine {
 	engine := &DbEngine{}
-	engine.Tables = make(Tables)
+	engine.Databases = Databases{DefaultDatabaseName: newDatabase()}
+	engine.currentDatabase = DefaultDatabaseName
 
 	return engine
 }
 
-// Evaluate - it takes sequences, map them to specific implementation and then process it in SQL engine
+func newDatabase() *Database {
+	return &Database{Tables: make(Tables)}
+}
+
+// CurrentDatabase - Return name of the database in use, or an empty string when none is selected
+func (engine *DbEngine) CurrentDatabase() string {
+	engine.mu.RLock()
+	defer engine.mu.RUnlock()
+
+	return engine.currentDatabase
+}
+
+// Evaluate - it takes sequences, map them to specific implementation and then process it in SQL engine.
+// Processing stops at the first failing command, then only its error is returned.
 func (engine *DbEngine) Evaluate(sequences *ast.Sequence) (string, error) {
-	commands := sequences.Commands
+	if isReadOnly(sequences) {
+		engine.mu.RLock()
+		defer engine.mu.RUnlock()
+	} else {
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+	}
 
 	result := ""
-	var err error
-	for _, command := range commands {
+	for _, command := range sequences.Commands {
+		output, err := engine.evaluateCommand(command)
 		if err != nil {
 			return "", err
 		}
-		switch mappedCommand := command.(type) {
-		case *ast.WhereCommand:
-			continue
-		case *ast.OrderByCommand:
-			continue
-		case *ast.LimitCommand:
-			continue
-		case *ast.OffsetCommand:
-			continue
-		case *ast.JoinCommand:
-			continue
-		case *ast.CreateCommand:
-			tableName := mappedCommand.Name.GetToken().Literal
-			_, exist := engine.Tables[tableName]
-			if mappedCommand.IfNotExists && exist {
-				result += "Table '" + tableName + "' already exists, skipped\n"
-				continue
-			}
-			err = engine.createTable(mappedCommand)
-			result += "Table '" + tableName + "' has been created\n"
-			continue
-		case *ast.InsertCommand:
-			err = engine.insertIntoTable(mappedCommand)
-			result += "Data Inserted\n"
-			continue
-		case *ast.SelectCommand:
-			var selectOutput *Table
-			selectOutput, err = engine.getSelectResponse(mappedCommand)
-			result += selectOutput.ToString() + "\n"
-			continue
-		case *ast.DeleteCommand:
-			deleteCommand := command.(*ast.DeleteCommand)
-			if deleteCommand.HasWhereCommand() {
-				err = engine.deleteFromTable(mappedCommand, deleteCommand.WhereCommand)
-			}
-			result += "Data from '" + mappedCommand.Name.GetToken().Literal + "' has been deleted\n"
-			continue
-		case *ast.DropCommand:
-			tableName := mappedCommand.Name.GetToken().Literal
-			_, exist := engine.Tables[tableName]
-			if mappedCommand.IfExists && !exist {
-				result += "Table '" + tableName + "' doesn't exist, skipped\n"
-				continue
-			}
-			err = engine.dropTable(mappedCommand)
-			result += "Table '" + tableName + "' has been dropped\n"
-			continue
-		case *ast.UpdateCommand:
-			err = engine.updateTable(mappedCommand)
-			result += "Table '" + mappedCommand.Name.GetToken().Literal + "' has been updated\n"
-			continue
-		default:
-			return "", &UnsupportedCommandTypeFromParserError{variable: fmt.Sprintf("%s", command)}
+		result += output
+	}
+	return result, nil
+}
+
+// evaluateCommand - Execute a single command and return its output
+func (engine *DbEngine) evaluateCommand(command ast.Command) (string, error) {
+	var tables Tables
+	if isTableCommand(command) {
+		var err error
+		tables, err = engine.currentTables()
+		if err != nil {
+			return "", err
 		}
 	}
-	return result, err
+
+	switch mappedCommand := command.(type) {
+	case *ast.WhereCommand, *ast.OrderByCommand, *ast.LimitCommand, *ast.OffsetCommand, *ast.JoinCommand:
+		return "", nil
+	case *ast.CreateDatabaseCommand:
+		databaseName := mappedCommand.Name.GetToken().Literal
+		if _, exist := engine.Databases[databaseName]; mappedCommand.IfNotExists && exist {
+			return "Database '" + databaseName + "' already exists, skipped\n", nil
+		}
+		if err := engine.createDatabase(mappedCommand); err != nil {
+			return "", err
+		}
+		return "Database '" + databaseName + "' has been created\n" +
+			"Database changed to '" + databaseName + "'\n", nil
+	case *ast.DropDatabaseCommand:
+		databaseName := mappedCommand.Name.GetToken().Literal
+		if _, exist := engine.Databases[databaseName]; mappedCommand.IfExists && !exist {
+			return "Database '" + databaseName + "' doesn't exist, skipped\n", nil
+		}
+		if err := engine.dropDatabase(mappedCommand); err != nil {
+			return "", err
+		}
+		return "Database '" + databaseName + "' has been dropped\n", nil
+	case *ast.UseCommand:
+		if err := engine.useDatabase(mappedCommand); err != nil {
+			return "", err
+		}
+		return "Database changed to '" + mappedCommand.Name.GetToken().Literal + "'\n", nil
+	case *ast.CreateCommand:
+		tableName := mappedCommand.Name.GetToken().Literal
+		if _, exist := tables[tableName]; mappedCommand.IfNotExists && exist {
+			return "Table '" + tableName + "' already exists, skipped\n", nil
+		}
+		if err := engine.createTable(tables, mappedCommand); err != nil {
+			return "", err
+		}
+		return "Table '" + tableName + "' has been created\n", nil
+	case *ast.InsertCommand:
+		if err := engine.insertIntoTable(tables, mappedCommand); err != nil {
+			return "", err
+		}
+		return "Data Inserted\n", nil
+	case *ast.SelectCommand:
+		selectOutput, err := engine.getSelectResponse(tables, mappedCommand)
+		if err != nil {
+			return "", err
+		}
+		return selectOutput.ToString() + "\n", nil
+	case *ast.DeleteCommand:
+		if mappedCommand.HasWhereCommand() {
+			if err := engine.deleteFromTable(tables, mappedCommand, mappedCommand.WhereCommand); err != nil {
+				return "", err
+			}
+		}
+		return "Data from '" + mappedCommand.Name.GetToken().Literal + "' has been deleted\n", nil
+	case *ast.DropCommand:
+		tableName := mappedCommand.Name.GetToken().Literal
+		if _, exist := tables[tableName]; mappedCommand.IfExists && !exist {
+			return "Table '" + tableName + "' doesn't exist, skipped\n", nil
+		}
+		if err := engine.dropTable(tables, mappedCommand); err != nil {
+			return "", err
+		}
+		return "Table '" + tableName + "' has been dropped\n", nil
+	case *ast.UpdateCommand:
+		if err := engine.updateTable(tables, mappedCommand); err != nil {
+			return "", err
+		}
+		return "Table '" + mappedCommand.Name.GetToken().Literal + "' has been updated\n", nil
+	default:
+		return "", &UnsupportedCommandTypeFromParserError{variable: fmt.Sprintf("%s", command)}
+	}
+}
+
+// isReadOnly - Return true when the sequence holds only SELECT commands and their clauses, so it can run
+// together with other readers
+func isReadOnly(sequences *ast.Sequence) bool {
+	for _, command := range sequences.Commands {
+		switch command.(type) {
+		case *ast.SelectCommand, *ast.WhereCommand, *ast.OrderByCommand, *ast.LimitCommand, *ast.OffsetCommand, *ast.JoinCommand:
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isTableCommand - Return true for commands that operate on tables of the database in use
+func isTableCommand(command ast.Command) bool {
+	switch command.(type) {
+	case *ast.CreateCommand, *ast.InsertCommand, *ast.SelectCommand, *ast.DeleteCommand, *ast.DropCommand, *ast.UpdateCommand:
+		return true
+	default:
+		return false
+	}
+}
+
+// currentTables - Return tables of the database in use
+func (engine *DbEngine) currentTables() (Tables, error) {
+	if engine.currentDatabase == "" {
+		return nil, &NoDatabaseSelectedError{}
+	}
+	return engine.Databases[engine.currentDatabase].Tables, nil
+}
+
+// createDatabase - initialize new, empty database in engine with specified name and select it
+func (engine *DbEngine) createDatabase(command *ast.CreateDatabaseCommand) error {
+	databaseName := command.Name.GetToken().Literal
+	if _, exist := engine.Databases[databaseName]; exist {
+		return &DatabaseAlreadyExistsError{databaseName}
+	}
+
+	engine.Databases[databaseName] = newDatabase()
+	engine.currentDatabase = databaseName
+	return nil
+}
+
+// dropDatabase - Drop database with given name together with all of its tables. When it was the database
+// in use, no database is selected afterwards.
+func (engine *DbEngine) dropDatabase(command *ast.DropDatabaseCommand) error {
+	databaseName := command.Name.GetToken().Literal
+	if _, exist := engine.Databases[databaseName]; !exist {
+		return &DatabaseDoesNotExistError{databaseName}
+	}
+
+	delete(engine.Databases, databaseName)
+	if engine.currentDatabase == databaseName {
+		engine.currentDatabase = ""
+	}
+	return nil
+}
+
+// useDatabase - Select database with given name as the one table commands operate on
+func (engine *DbEngine) useDatabase(command *ast.UseCommand) error {
+	databaseName := command.Name.GetToken().Literal
+	if _, exist := engine.Databases[databaseName]; !exist {
+		return &DatabaseDoesNotExistError{databaseName}
+	}
+
+	engine.currentDatabase = databaseName
+	return nil
 }
 
 // getSelectResponse - processes a SELECT query represented by the ast.SelectCommand and applies a pipeline of
 // transformations based on options applied to ast.SelectCommand
-func (engine *DbEngine) getSelectResponse(selectCommand *ast.SelectCommand) (*Table, error) {
+func (engine *DbEngine) getSelectResponse(tables Tables, selectCommand *ast.SelectCommand) (*Table, error) {
 	var table *Table
 	var err error
 
 	if selectCommand.HasJoinCommand() {
-		table, err = engine.joinTables(selectCommand.JoinCommand, selectCommand.Name.Token.Literal)
+		table, err = engine.joinTables(tables, selectCommand.JoinCommand, selectCommand.Name.Token.Literal)
 	} else {
 		var exists bool
-		table, exists = engine.Tables[selectCommand.Name.Token.Literal]
+		table, exists = tables[selectCommand.Name.Token.Literal]
 		if !exists {
 			return nil, &TableDoesNotExistError{selectCommand.Name.Token.Literal}
 		}
@@ -142,16 +281,16 @@ func (engine *DbEngine) getSelectResponse(selectCommand *ast.SelectCommand) (*Ta
 }
 
 // createTable - initialize new table in engine with specified name
-func (engine *DbEngine) createTable(command *ast.CreateCommand) error {
-	_, exist := engine.Tables[command.Name.Token.Literal]
+func (engine *DbEngine) createTable(tables Tables, command *ast.CreateCommand) error {
+	_, exist := tables[command.Name.Token.Literal]
 
 	if exist {
 		return &TableAlreadyExistsError{command.Name.Token.Literal}
 	}
 
-	engine.Tables[command.Name.Token.Literal] = &Table{Columns: []*Column{}}
+	tables[command.Name.Token.Literal] = &Table{Columns: []*Column{}}
 	for _, columnDefinition := range command.Columns {
-		engine.Tables[command.Name.Token.Literal].Columns = append(engine.Tables[command.Name.Token.Literal].Columns,
+		tables[command.Name.Token.Literal].Columns = append(tables[command.Name.Token.Literal].Columns,
 			&Column{
 				Type:      columnDefinition.Type,
 				IsNotNull: columnDefinition.IsNotNull,
@@ -162,8 +301,8 @@ func (engine *DbEngine) createTable(command *ast.CreateCommand) error {
 	return nil
 }
 
-func (engine *DbEngine) updateTable(command *ast.UpdateCommand) error {
-	table, exists := engine.Tables[command.Name.Token.Literal]
+func (engine *DbEngine) updateTable(tables Tables, command *ast.UpdateCommand) error {
+	table, exists := tables[command.Name.Token.Literal]
 	if !exists {
 		return &TableDoesNotExistError{command.Name.Token.Literal}
 	}
@@ -229,8 +368,8 @@ func (engine *DbEngine) updateTable(command *ast.UpdateCommand) error {
 }
 
 // insertIntoTable - Insert row of values into the table
-func (engine *DbEngine) insertIntoTable(command *ast.InsertCommand) error {
-	table, exist := engine.Tables[command.Name.Token.Literal]
+func (engine *DbEngine) insertIntoTable(tables Tables, command *ast.InsertCommand) error {
+	table, exist := tables[command.Name.Token.Literal]
 	if !exist {
 		return &TableDoesNotExistError{command.Name.Token.Literal}
 	}
@@ -433,8 +572,8 @@ func valueToInt(value ValueInterface) (int, error) {
 }
 
 // deleteFromTable - Delete all rows of data from table that match given condition
-func (engine *DbEngine) deleteFromTable(deleteCommand *ast.DeleteCommand, whereCommand *ast.WhereCommand) error {
-	table, exist := engine.Tables[deleteCommand.Name.Token.Literal]
+func (engine *DbEngine) deleteFromTable(tables Tables, deleteCommand *ast.DeleteCommand, whereCommand *ast.WhereCommand) error {
+	table, exist := tables[deleteCommand.Name.Token.Literal]
 
 	if !exist {
 		return &TableDoesNotExistError{deleteCommand.Name.Token.Literal}
@@ -445,20 +584,20 @@ func (engine *DbEngine) deleteFromTable(deleteCommand *ast.DeleteCommand, whereC
 	if err != nil {
 		return err
 	}
-	engine.Tables[deleteCommand.Name.Token.Literal] = newTable
+	tables[deleteCommand.Name.Token.Literal] = newTable
 
 	return nil
 }
 
 // dropTable - Drop table with given name
-func (engine *DbEngine) dropTable(dropCommand *ast.DropCommand) error {
-	_, exist := engine.Tables[dropCommand.Name.GetToken().Literal]
+func (engine *DbEngine) dropTable(tables Tables, dropCommand *ast.DropCommand) error {
+	_, exist := tables[dropCommand.Name.GetToken().Literal]
 
 	if !exist {
 		return &TableDoesNotExistError{dropCommand.Name.GetToken().Literal}
 	}
 
-	delete(engine.Tables, dropCommand.Name.GetToken().Literal)
+	delete(tables, dropCommand.Name.GetToken().Literal)
 	return nil
 }
 
@@ -548,8 +687,8 @@ func (engine *DbEngine) getFilteredTable(table *Table, whereCommand *ast.WhereCo
 	return filteredTable, nil
 }
 
-func (engine *DbEngine) joinTables(joinCommand *ast.JoinCommand, leftTableName string) (*Table, error) {
-	leftTable, exist := engine.Tables[leftTableName]
+func (engine *DbEngine) joinTables(tables Tables, joinCommand *ast.JoinCommand, leftTableName string) (*Table, error) {
+	leftTable, exist := tables[leftTableName]
 	leftTablePrefix := leftTableName + "."
 	if !exist {
 		return nil, &TableDoesNotExistError{leftTableName}
@@ -557,7 +696,7 @@ func (engine *DbEngine) joinTables(joinCommand *ast.JoinCommand, leftTableName s
 
 	rightTableName := joinCommand.Name.Token.Literal
 	rightTablePrefix := rightTableName + "."
-	rightTable, exist := engine.Tables[rightTableName]
+	rightTable, exist := tables[rightTableName]
 	if !exist {
 		return nil, &TableDoesNotExistError{rightTableName}
 	}

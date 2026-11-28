@@ -76,7 +76,12 @@ func (parser *Parser) parseCreateCommand() (ast.Command, error) {
 	// Skip token.CREATE
 	parser.nextToken()
 
-	err := validateTokenAndSkip(parser, []token.Type{token.TABLE})
+	if parser.currentToken.Type == token.DATABASE {
+		return parser.parseCreateDatabaseCommand(createCommand.Token)
+	}
+
+	// DATABASE was handled above; it is listed only so the error names both expected keywords
+	err := validateTokenAndSkip(parser, []token.Type{token.TABLE, token.DATABASE})
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +464,12 @@ func (parser *Parser) parseDropCommand() (ast.Command, error) {
 	// token.DROP no longer needed
 	parser.nextToken()
 
-	err := validateTokenAndSkip(parser, []token.Type{token.TABLE})
+	if parser.currentToken.Type == token.DATABASE {
+		return parser.parseDropDatabaseCommand(dropCommand.Token)
+	}
+
+	// DATABASE was handled above; it is listed only so the error names both expected keywords
+	err := validateTokenAndSkip(parser, []token.Type{token.TABLE, token.DATABASE})
 	if err != nil {
 		return nil, err
 	}
@@ -963,6 +973,126 @@ func (parser *Parser) getContainExpression(leftSide token.Token, isAnonymitifier
 	return containExpression, err
 }
 
+// parseCreateDatabaseCommand - Return ast.CreateDatabaseCommand created from tokens and validate the syntax
+//
+// Example of input parsable to the ast.CreateDatabaseCommand:
+// CREATE DATABASE db1;
+// CREATE DATABASE IF NOT EXISTS db1;
+func (parser *Parser) parseCreateDatabaseCommand(createToken token.Token) (ast.Command, error) {
+	// token.CREATE already skipped, token.DATABASE at current position in parser
+	createDatabaseCommand := &ast.CreateDatabaseCommand{Token: createToken}
+
+	// Skip token.DATABASE
+	parser.nextToken()
+
+	if parser.currentToken.Type == token.IF {
+		parser.nextToken()
+
+		err := validateTokenAndSkip(parser, []token.Type{token.NOT})
+		if err != nil {
+			return nil, err
+		}
+
+		err = validateTokenAndSkip(parser, []token.Type{token.EXISTS})
+		if err != nil {
+			return nil, err
+		}
+		createDatabaseCommand.IfNotExists = true
+	}
+
+	name, err := parser.parseDatabaseName()
+	if err != nil {
+		return nil, err
+	}
+	createDatabaseCommand.Name = name
+
+	err = validateTokenAndSkip(parser, []token.Type{token.SEMICOLON})
+	if err != nil {
+		return nil, err
+	}
+
+	return createDatabaseCommand, nil
+}
+
+// parseDropDatabaseCommand - Return ast.DropDatabaseCommand created from tokens and validate the syntax
+//
+// Example of input parsable to the ast.DropDatabaseCommand:
+// DROP DATABASE db1;
+// DROP DATABASE IF EXISTS db1;
+func (parser *Parser) parseDropDatabaseCommand(dropToken token.Token) (ast.Command, error) {
+	// token.DROP already skipped, token.DATABASE at current position in parser
+	dropDatabaseCommand := &ast.DropDatabaseCommand{Token: dropToken}
+
+	// Skip token.DATABASE
+	parser.nextToken()
+
+	if parser.currentToken.Type == token.IF {
+		parser.nextToken()
+
+		err := validateTokenAndSkip(parser, []token.Type{token.EXISTS})
+		if err != nil {
+			return nil, err
+		}
+		dropDatabaseCommand.IfExists = true
+	}
+
+	name, err := parser.parseDatabaseName()
+	if err != nil {
+		return nil, err
+	}
+	dropDatabaseCommand.Name = name
+
+	err = validateTokenAndSkip(parser, []token.Type{token.SEMICOLON})
+	if err != nil {
+		return nil, err
+	}
+
+	return dropDatabaseCommand, nil
+}
+
+// parseUseCommand - Return ast.UseCommand created from tokens and validate the syntax
+//
+// Example of input parsable to the ast.UseCommand:
+// USE db1;
+func (parser *Parser) parseUseCommand() (ast.Command, error) {
+	// token.USE already at current position in parser
+	useCommand := &ast.UseCommand{Token: parser.currentToken}
+
+	// Skip token.USE
+	parser.nextToken()
+
+	name, err := parser.parseDatabaseName()
+	if err != nil {
+		return nil, err
+	}
+	useCommand.Name = name
+
+	err = validateTokenAndSkip(parser, []token.Type{token.SEMICOLON})
+	if err != nil {
+		return nil, err
+	}
+
+	return useCommand, nil
+}
+
+// parseDatabaseName - Return ast.Identifier of the database name at current position and skip it
+func (parser *Parser) parseDatabaseName() (ast.Identifier, error) {
+	err := validateToken(parser.currentToken.Type, []token.Type{token.IDENT})
+	if err != nil {
+		return ast.Identifier{}, err
+	}
+
+	if strings.Contains(parser.currentToken.Literal, ".") {
+		return ast.Identifier{}, &IllegalPeriodInIdentParserError{name: parser.currentToken.Literal}
+	}
+	name := ast.Identifier{Token: parser.currentToken}
+
+	// Skip token.IDENT
+	parser.nextToken()
+
+	return name, nil
+}
+
 // ParseSequence - Return ast.Sequence (sequence of commands) created from client input after tokenization
 //
 // Parse tokens returned by lexer to structures defines in ast package, and it's responsible for syntax validation.
@@ -986,6 +1116,8 @@ func (parser *Parser) ParseSequence() (*ast.Sequence, error) {
 			command, err = parser.parseDeleteCommand()
 		case token.DROP:
 			command, err = parser.parseDropCommand()
+		case token.USE:
+			command, err = parser.parseUseCommand()
 		case token.WHERE:
 			err = parser.updateLastCommandWithWhereConstraints(sequence)
 		case token.ORDER:
