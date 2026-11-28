@@ -212,6 +212,8 @@ func (engine *DbEngine) updateTable(command *ast.UpdateCommand) error {
 		}
 		changes = append(changes, change{index: colIndex, value: newValue})
 	}
+	// Declaration order, so the column named in a type or NOT NULL error is stable across runs.
+	slices.SortFunc(changes, func(a, b change) int { return a.index - b.index })
 
 	// Type and NOT NULL checks are separate full passes, so the error category doesn't depend on
 	// map order, and both run before the scan, so the outcome doesn't depend on which rows match.

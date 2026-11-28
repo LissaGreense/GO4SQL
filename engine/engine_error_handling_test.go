@@ -219,6 +219,20 @@ func TestEngineUpdateTypeErrorPrecedesNotNullErrorAcrossMapOrder(t *testing.T) {
 	}
 }
 
+// TestEngineUpdateTypeErrorNamesFirstDeclaredColumnAcrossMapOrder - with several bad SET values,
+// the error must name the same one every run: the column declared first in CREATE TABLE.
+func TestEngineUpdateTypeErrorNamesFirstDeclaredColumnAcrossMapOrder(t *testing.T) {
+	want := "invalid value type provided in UPDATE command, expecting: INT, got: 'x'"
+	setup := "CREATE TABLE tbl(c INT, d INT); INSERT INTO tbl VALUES(1, 2);"
+
+	for i := 0; i < 50; i++ {
+		errorMsg := getErrorMessage(t, setup+"UPDATE tbl SET d TO 'y', c TO 'x';", i)
+		if errorMsg != want {
+			t.Fatalf("[%d] Was expecting error: \n\t{%s},\n\tbut it was:\n\t{%s}", i, want, errorMsg)
+		}
+	}
+}
+
 func TestEngineOrderByCommandErrorHandling(t *testing.T) {
 	columnDoesNotExist := ColumnDoesNotExistError{tableName: "tbl", columnName: "two"}
 
