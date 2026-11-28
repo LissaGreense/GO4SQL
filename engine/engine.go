@@ -13,7 +13,7 @@ import (
 )
 
 // DefaultDatabaseName - name of the database that exists and is selected when the engine starts
-const DefaultDatabaseName = "main"
+const DefaultDatabaseName = "root"
 
 // DbEngine - holds all databases and remembers which one is currently in use
 type DbEngine struct {

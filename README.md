@@ -83,7 +83,7 @@ To run e2e test locally, you can run script `./e2e/e2e_test.sh` if you're in the
 ## FUNCTIONALITY
 
 * ***CREATE DATABASE*** - tables are grouped into databases. GO4SQL starts with a database called
-  ``main``, which is in use until you switch to another one. You can create database ``db1`` with:
+  ``root``, which is in use until you switch to another one. You can create database ``db1`` with:
   ```sql
   CREATE DATABASE db1;
   ```
@@ -110,7 +110,7 @@ To run e2e test locally, you can run script `./e2e/e2e_test.sh` if you're in the
   ```sql
   DROP DATABASE IF EXISTS db1;
   ```
-  Any database can be dropped, including ``main`` and the one in use. After dropping the database
+  Any database can be dropped, including ``root`` and the one in use. After dropping the database
   in use, table commands fail until you choose another one with ``USE``.
 
   ``DATABASE`` and ``USE`` are keywords, so they can't be used in uppercase as table, column or

@@ -2129,11 +2129,11 @@ func TestDatabaseCommandsOutput(t *testing.T) {
 		expectedOutput string
 	}{
 		{"CREATE DATABASE db1;", "Database 'db1' has been created\n"},
-		{"CREATE DATABASE IF NOT EXISTS main;", "Database 'main' already exists, skipped\n"},
+		{"CREATE DATABASE IF NOT EXISTS root;", "Database 'root' already exists, skipped\n"},
 		{"CREATE DATABASE db1; DROP DATABASE db1;", "Database 'db1' has been created\nDatabase 'db1' has been dropped\n"},
 		{"DROP DATABASE IF EXISTS db1;", "Database 'db1' doesn't exist, skipped\n"},
-		{"USE main;", "Database changed to 'main'\n"},
-		{"CREATE DATABASE Main; USE Main;", "Database 'Main' has been created\nDatabase changed to 'Main'\n"},
+		{"USE root;", "Database changed to 'root'\n"},
+		{"CREATE DATABASE Root; USE Root;", "Database 'Root' has been created\nDatabase changed to 'Root'\n"},
 	}
 
 	for i, tt := range tests {
@@ -2156,12 +2156,12 @@ func TestCurrentDatabase(t *testing.T) {
 		{[]string{}, "", DefaultDatabaseName},
 		{[]string{"CREATE DATABASE db1;"}, "", DefaultDatabaseName},
 		{[]string{"CREATE DATABASE db1;", "USE db1;"}, "", "db1"},
-		{[]string{"CREATE DATABASE db1;", "USE db1;", "CREATE DATABASE IF NOT EXISTS main;"}, "", "db1"},
+		{[]string{"CREATE DATABASE db1;", "USE db1;", "CREATE DATABASE IF NOT EXISTS root;"}, "", "db1"},
 		{[]string{"CREATE DATABASE db1;", "DROP DATABASE db1;"}, "", DefaultDatabaseName},
 		{[]string{"CREATE DATABASE db1;", "USE db1;", "DROP DATABASE db1;"}, "", ""},
-		{[]string{"DROP DATABASE main;", "USE main;"}, "USE main;", ""},
-		{[]string{"DROP DATABASE main;", "CREATE DATABASE main;"}, "", ""},
-		{[]string{"DROP DATABASE main;", "CREATE DATABASE main;", "USE main;"}, "", DefaultDatabaseName},
+		{[]string{"DROP DATABASE root;", "USE root;"}, "USE root;", ""},
+		{[]string{"DROP DATABASE root;", "CREATE DATABASE root;"}, "", ""},
+		{[]string{"DROP DATABASE root;", "CREATE DATABASE root;", "USE root;"}, "", DefaultDatabaseName},
 		{[]string{"CREATE DATABASE db1; USE db1; SELECT * FROM nope;"}, "CREATE DATABASE db1; USE db1; SELECT * FROM nope;", "db1"},
 	}
 
@@ -2193,21 +2193,21 @@ func TestTablesAreScopedToDatabase(t *testing.T) {
 		"INSERT INTO tbl VALUES( 'a' );",
 	)
 
-	mainColumn := engine.Databases[DefaultDatabaseName].Tables["tbl"].Columns[0]
+	rootColumn := engine.Databases[DefaultDatabaseName].Tables["tbl"].Columns[0]
 	db1Column := engine.Databases["db1"].Tables["tbl"].Columns[0]
-	if mainColumn.Type.Literal != "INT" || len(mainColumn.Values) != 1 || mainColumn.Values[0].ToString() != "1" {
-		t.Errorf("table in '%s' has been modified: %s %v", DefaultDatabaseName, mainColumn.Type.Literal, mainColumn.Values)
+	if rootColumn.Type.Literal != "INT" || len(rootColumn.Values) != 1 || rootColumn.Values[0].ToString() != "1" {
+		t.Errorf("table in '%s' has been modified: %s %v", DefaultDatabaseName, rootColumn.Type.Literal, rootColumn.Values)
 	}
 	if db1Column.Type.Literal != "TEXT" || len(db1Column.Values) != 1 || db1Column.Values[0].ToString() != "a" {
 		t.Errorf("unexpected table in 'db1': %s %v", db1Column.Type.Literal, db1Column.Values)
 	}
 
-	output, err := engine.Evaluate(getSequences("USE main; SELECT * FROM tbl;"))
+	output, err := engine.Evaluate(getSequences("USE root; SELECT * FROM tbl;"))
 	if err != nil {
 		t.Fatalf("unexpected error: %s", err)
 	}
 	if !strings.Contains(output, "|   1 |") {
-		t.Errorf("expected SELECT after USE main to read table from '%s', got:\n%s", DefaultDatabaseName, output)
+		t.Errorf("expected SELECT after USE root to read table from '%s', got:\n%s", DefaultDatabaseName, output)
 	}
 }
 

@@ -9,7 +9,7 @@ Data Inserted
 +----+
 |  1 |
 +----+
-Database changed to 'main'
+Database changed to 'root'
 +--------+
 |   name |
 +--------+
@@ -41,9 +41,9 @@ Database changed to 'shop'
 +----+
 |  2 |
 +----+
-Database 'main' has been dropped
-Database 'main' has been created
-Database changed to 'main'
+Database 'root' has been dropped
+Database 'root' has been created
+Database changed to 'root'
 Table 'users' has been created
 +------+
 | name |
