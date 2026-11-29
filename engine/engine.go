@@ -678,7 +678,7 @@ func isFulfillingFilters(row map[string]ValueInterface, expressionTree ast.Expre
 		return processContainExpression(row, mappedExpression)
 
 	default:
-		return false, &UnsupportedExpressionTypeError{commandName: commandName, variable: fmt.Sprintf("%s", mappedExpression)}
+		return false, &UnsupportedExpressionTypeError{commandName: commandName, variable: fmt.Sprintf("%T", mappedExpression)}
 	}
 }
 

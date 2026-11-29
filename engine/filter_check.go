@@ -7,58 +7,50 @@ import (
 	"github.com/LissaGreense/GO4SQL/token"
 )
 
-// checkFilter rejects a filter that the statement and the declared schema alone make invalid,
-// before any row is read. Row evaluation can't be trusted with this: it never runs on
-// an empty table, NULLs compare unequal without erroring, and AND/OR skip a side.
-//
-// Missing columns are reported before type errors. Unknown conditions, operations and expression
-// types fail closed with the same errors row evaluation would raise.
+// checkFilter validates against the schema before the scan, because row evaluation skips
+// empty tables and short-circuits AND/OR. Columns are resolved first so checkTypes can
+// assume every identifier exists.
 func checkFilter(expression ast.Expression, table *Table, tableName string, commandName string) error {
-	columnNames := make([]string, 0)
 	for _, identifier := range expression.GetIdentifiers() {
-		columnNames = append(columnNames, identifier.Token.Literal)
+		if findColumn(identifier.Token.Literal, table) == nil {
+			return &ColumnDoesNotExistError{tableName: tableName, columnName: identifier.Token.Literal}
+		}
 	}
-	if err := checkColumnsExist(columnNames, table, tableName); err != nil {
-		return err
-	}
-
 	return checkTypes(expression, table, commandName)
 }
 
 func checkTypes(expression ast.Expression, table *Table, commandName string) error {
-	switch mappedExpression := expression.(type) {
-	case *ast.OperationExpression:
-		if mappedExpression.Operation.Type != token.AND && mappedExpression.Operation.Type != token.OR {
-			return &UnsupportedOperationTokenError{mappedExpression.Operation.Literal}
-		}
-		if err := checkTypes(mappedExpression.Left, table, commandName); err != nil {
-			return err
-		}
-		return checkTypes(mappedExpression.Right, table, commandName)
+	switch expr := expression.(type) {
 	case *ast.BooleanExpression:
 		return nil
+	case *ast.OperationExpression:
+		if expr.Operation.Type != token.AND && expr.Operation.Type != token.OR {
+			return &UnsupportedOperationTokenError{expr.Operation.Literal}
+		}
+		if err := checkTypes(expr.Left, table, commandName); err != nil {
+			return err
+		}
+		return checkTypes(expr.Right, table, commandName)
 	case *ast.ConditionExpression:
-		return checkCondition(mappedExpression, table, commandName)
+		return checkCondition(expr, table, commandName)
 	case *ast.ContainExpression:
-		// The parser only builds IN/NOTIN with a column on the left.
-		column := findColumn(mappedExpression.Left.Token.Literal, table)
-		for _, item := range mappedExpression.Right {
-			if _, ok := coerce(item.Token, declaredTarget(column.Type.Type)); !ok {
-				return &InvalidValueTypeError{expectedType: string(column.Type.Type), actualValue: displayValue(item.Token), commandName: commandName}
+		column := findColumn(expr.Left.Token.Literal, table)
+		for _, item := range expr.Right {
+			if err := checkLiteralFitsColumn(item.Token, column, commandName); err != nil {
+				return err
 			}
 		}
 		return nil
 	default:
-		return &UnsupportedExpressionTypeError{commandName: commandName, variable: fmt.Sprintf("%s", mappedExpression)}
+		return &UnsupportedExpressionTypeError{commandName: commandName, variable: fmt.Sprintf("%T", expr)}
 	}
 }
 
-// checkCondition switches on Condition.Type, not Literal: NOT LIKE arrives as Type=LIKE with
-// Negated set, and its operand rule doesn't depend on the negation.
+// NOT LIKE arrives as Type=LIKE with Negated set.
 func checkCondition(condition *ast.ConditionExpression, table *Table, commandName string) error {
 	switch condition.Condition.Type {
 	case token.EQUAL, token.NOT:
-		return checkSameType(condition.Left, condition.Right, table, commandName)
+		return checkComparable(condition.Left, condition.Right, table, commandName)
 	case token.LIKE:
 		if err := checkLikeOperand(condition.Left, table, commandName); err != nil {
 			return err
@@ -69,16 +61,18 @@ func checkCondition(condition *ast.ConditionExpression, table *Table, commandNam
 	}
 }
 
-func checkSameType(left ast.Tifier, right ast.Tifier, table *Table, commandName string) error {
-	leftColumn := tifierColumn(left, table)
-	rightColumn := tifierColumn(right, table)
+func checkComparable(left ast.Tifier, right ast.Tifier, table *Table, commandName string) error {
+	leftColumn := operandColumn(left, table)
+	rightColumn := operandColumn(right, table)
 
 	switch {
 	case leftColumn != nil && rightColumn != nil:
-		// Compared directly rather than via declaredTarget, so two unmapped types can't both
-		// collapse to NullType and pass.
 		if leftColumn.Type.Type != rightColumn.Type.Type {
-			return &InvalidValueTypeError{expectedType: string(leftColumn.Type.Type), actualValue: string(rightColumn.Type.Type), commandName: commandName}
+			return &InvalidValueTypeError{
+				expectedType: string(leftColumn.Type.Type),
+				actualValue:  string(rightColumn.Type.Type),
+				commandName:  commandName,
+			}
 		}
 		return nil
 	case leftColumn != nil:
@@ -86,46 +80,54 @@ func checkSameType(left ast.Tifier, right ast.Tifier, table *Table, commandName 
 	case rightColumn != nil:
 		return checkLiteralFitsColumn(left.GetToken(), rightColumn, commandName)
 	default:
-		leftToken, rightToken := left.GetToken(), right.GetToken()
-		target := inferTarget(leftToken)
-		if _, ok := coerce(rightToken, target); !ok {
-			return &InvalidValueTypeError{expectedType: target.String(), actualValue: displayValue(rightToken), commandName: commandName}
-		}
-		return nil
+		return checkLiteralsComparable(left.GetToken(), right.GetToken(), commandName)
 	}
 }
 
 func checkLiteralFitsColumn(literal token.Token, column *Column, commandName string) error {
 	if _, ok := coerce(literal, declaredTarget(column.Type.Type)); !ok {
-		return &InvalidValueTypeError{expectedType: string(column.Type.Type), actualValue: displayValue(literal), commandName: commandName}
+		return &InvalidValueTypeError{
+			expectedType: string(column.Type.Type),
+			actualValue:  displayValue(literal),
+			commandName:  commandName,
+		}
 	}
 	return nil
 }
 
-// checkLikeOperand reads the column's declared type directly, not via declaredTarget, which maps
-// an unknown type to NullType and would let it pass.
+func checkLiteralsComparable(left token.Token, right token.Token, commandName string) error {
+	leftType, rightType := inferTarget(left), inferTarget(right)
+	if leftType == NullType || rightType == NullType || leftType == rightType {
+		return nil
+	}
+	return &InvalidValueTypeError{
+		expectedType: leftType.String(),
+		actualValue:  displayValue(right),
+		commandName:  commandName,
+	}
+}
+
 func checkLikeOperand(operand ast.Tifier, table *Table, commandName string) error {
-	if column := tifierColumn(operand, table); column != nil {
+	if column := operandColumn(operand, table); column != nil {
 		if column.Type.Type != token.TEXT {
 			return &InvalidLikeOperandError{actualType: string(column.Type.Type), commandName: commandName}
 		}
 		return nil
 	}
 
-	target := inferTarget(operand.GetToken())
-	if target != StringType && target != NullType {
-		return &InvalidLikeOperandError{actualType: target.String(), commandName: commandName}
+	operandType := inferTarget(operand.GetToken())
+	if operandType != StringType && operandType != NullType {
+		return &InvalidLikeOperandError{actualType: operandType.String(), commandName: commandName}
 	}
 	return nil
 }
 
-// tifierColumn returns the column an identifier names, or nil for a literal. checkFilter has
-// already rejected missing columns, so an identifier always resolves.
-func tifierColumn(tifier ast.Tifier, table *Table) *Column {
-	if !tifier.IsIdentifier() {
+// operandColumn returns nil for a literal.
+func operandColumn(operand ast.Tifier, table *Table) *Column {
+	if !operand.IsIdentifier() {
 		return nil
 	}
-	return findColumn(tifier.GetToken().Literal, table)
+	return findColumn(operand.GetToken().Literal, table)
 }
 
 // checkColumnsExist reports the first name, in order, that table has no column for.
