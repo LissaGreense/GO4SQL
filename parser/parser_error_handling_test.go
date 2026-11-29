@@ -152,6 +152,9 @@ func TestParseWhereCommandErrorHandling(t *testing.T) {
 	noLeftParGotNumber := SyntaxError{expecting: []string{token.LPAREN}, got: token.LITERAL}
 	noComma := SyntaxError{expecting: []string{token.COMMA, token.RPAREN}, got: token.LITERAL}
 	anonymitifierInContains := SyntaxError{expecting: []string{token.IDENT}, got: "'one'"}
+	literalInContains := SyntaxError{expecting: []string{token.IDENT}, got: "1"}
+	nullInContains := SyntaxError{expecting: []string{token.IDENT}, got: "NULL"}
+	unquotedWordInContainsList := SyntaxError{expecting: []string{token.APOSTROPHE, token.LITERAL, token.NULL}, got: "two"}
 	noInKeywordException := LogicalExpressionParsingError{}
 	noLeftApostropheGoodbye := NoApostropheOnLeftParserError{ident: "goodbye"}
 	noLeftApostropheFive := NoApostropheOnLeftParserError{ident: "5"}
@@ -173,6 +176,9 @@ func TestParseWhereCommandErrorHandling(t *testing.T) {
 		{selectCommandPrefix + "WHERE one IN ('5", noRightApostropheFive.Error()},
 		{selectCommandPrefix + "WHERE one IN (5');", noLeftApostropheFive.Error()},
 		{selectCommandPrefix + "WHERE 'one' IN (5);", anonymitifierInContains.Error()},
+		{selectCommandPrefix + "WHERE 1 IN (5);", literalInContains.Error()},
+		{selectCommandPrefix + "WHERE NULL IN (5);", nullInContains.Error()},
+		{selectCommandPrefix + "WHERE one IN (two);", unquotedWordInContainsList.Error()},
 		{selectCommandPrefix + "WHERE one (5, 6);", noInKeywordException.Error()},
 		{selectCommandPrefix + "WHERE one EQUAL goodbye';", noLeftApostropheGoodbye.Error()},
 		{selectCommandPrefix + "WHERE one EQUAL 'goodbye", noRightApostropheGoodbye.Error()},

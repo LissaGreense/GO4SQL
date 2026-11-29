@@ -908,6 +908,9 @@ func (parser *Parser) getContainExpression(leftSide token.Token, isAnonymitifier
 	if isAnonymitifier {
 		return nil, &SyntaxError{expecting: []string{token.IDENT}, got: "'" + leftSide.Literal + "'"}
 	}
+	if leftSide.Type != token.IDENT {
+		return nil, &SyntaxError{expecting: []string{token.IDENT}, got: leftSide.Literal}
+	}
 
 	containExpression.Left = ast.Identifier{Token: leftSide}
 
@@ -931,6 +934,10 @@ func (parser *Parser) getContainExpression(leftSide token.Token, isAnonymitifier
 		err = validateToken(parser.currentToken.Type, []token.Type{token.IDENT, token.LITERAL, token.NULL})
 		if err != nil {
 			return nil, err
+		}
+		// Column references aren't supported in IN lists, so an unquoted word is a typo'd string.
+		if parser.currentToken.Type == token.IDENT && !startedWithApostrophe {
+			return nil, &SyntaxError{expecting: []string{token.APOSTROPHE, token.LITERAL, token.NULL}, got: parser.currentToken.Literal}
 		}
 		currentAnonymitifier := ast.Anonymitifier{Token: parser.currentToken}
 		containExpression.Right = append(containExpression.Right, currentAnonymitifier)
