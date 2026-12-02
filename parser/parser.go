@@ -135,6 +135,10 @@ func (parser *Parser) parseCreateCommand() (ast.Command, error) {
 		return nil, err
 	}
 
+	if len(createCommand.ColumnNames) == 0 {
+		return nil, &NoColumnsInCreateParserError{}
+	}
+
 	return createCommand, nil
 }
 

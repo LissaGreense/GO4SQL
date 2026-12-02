@@ -17,7 +17,6 @@ func TestParserCreateCommand(t *testing.T) {
 	}{
 		{"CREATE TABLE 	TBL( ONE TEXT );", "TBL", []string{"ONE"}, []token.Token{{Type: token.TEXT, Literal: "TEXT"}}},
 		{"CREATE TABLE 	TBL( ONE TEXT,  TWO TEXT, THREE INT);", "TBL", []string{"ONE", "TWO", "THREE"}, []token.Token{{Type: token.TEXT, Literal: "TEXT"}, {Type: token.TEXT, Literal: "TEXT"}, {Type: token.INT, Literal: "INT"}}},
-		{"CREATE TABLE 	TBL(  );", "TBL", []string{}, []token.Token{}},
 	}
 
 	for testIndex, tt := range tests {
