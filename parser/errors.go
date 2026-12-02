@@ -125,3 +125,10 @@ type NoApostropheOnLeftParserError struct {
 func (m *NoApostropheOnLeftParserError) Error() string {
 	return "syntax error, Identifier: {" + m.ident + "} has no apostrophe on left"
 }
+
+// NoColumnsInCreateParserError - error thrown when CREATE TABLE has no columns
+type NoColumnsInCreateParserError struct{}
+
+func (m *NoColumnsInCreateParserError) Error() string {
+	return "syntax error, a table needs at least one column"
+}

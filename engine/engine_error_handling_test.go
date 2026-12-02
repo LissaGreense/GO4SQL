@@ -12,6 +12,29 @@ type errorHandlingTestSuite struct {
 	expectedError string
 }
 
+func TestEngineDeleteOnZeroColumnTableDoesNotPanic(t *testing.T) {
+	input := "CREATE TABLE t();\nDELETE FROM t WHERE TRUE;"
+	lexerInstance := lexer.RunLexer(input)
+	parserInstance := parser.New(lexerInstance)
+	sequences, parserErr := parserInstance.ParseSequence()
+
+	engine := New()
+	if parserErr == nil {
+		_, err := engine.Evaluate(sequences)
+		if err != nil {
+			t.Fatalf("unexpected engine error: %v", err)
+		}
+		if _, exists := engine.Tables["t"]; exists {
+			t.Fatalf("CREATE TABLE t(); created a table")
+		}
+		t.Fatalf("CREATE TABLE t(); was accepted")
+	}
+
+	if len(engine.Tables) != 0 {
+		t.Fatalf("CREATE TABLE t(); created a table")
+	}
+}
+
 func TestEngineCreateCommandErrorHandling(t *testing.T) {
 	duplicateTableNameError := TableAlreadyExistsError{"table1"}
 

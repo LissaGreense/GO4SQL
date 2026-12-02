@@ -19,6 +19,7 @@ func TestParseCreateCommandErrorHandling(t *testing.T) {
 	noColumnName := SyntaxError{[]string{token.RPAREN}, token.TEXT}
 	noColumnType := SyntaxError{[]string{token.TEXT, token.INT}, token.COMMA}
 	noSemicolon := SyntaxError{[]string{token.SEMICOLON}, ""}
+	noColumns := NoColumnsInCreateParserError{}
 
 	tests := []errorHandlingTestSuite{
 		{"CREATE tbl(one TEXT);", noTableKeyword.Error()},
@@ -28,6 +29,8 @@ func TestParseCreateCommandErrorHandling(t *testing.T) {
 		{"CREATE TABLE tbl (TEXT, two INT);", noColumnName.Error()},
 		{"CREATE TABLE tbl (one , two INT);", noColumnType.Error()},
 		{"CREATE TABLE tbl (one TEXT, two INT)", noSemicolon.Error()},
+		{"CREATE TABLE t();", noColumns.Error()},
+		{"CREATE TABLE 	TBL(  );", noColumns.Error()},
 	}
 
 	runParserErrorHandlingSuite(t, tests)
