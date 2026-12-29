@@ -238,12 +238,12 @@ func (engine *DbEngine) getSelectResponse(tables Tables, selectCommand *ast.Sele
 		processor.WithVanillaSelectClause()
 	}
 
-	if selectCommand.HasOffsetCommand() || selectCommand.HasLimitCommand() {
-		processor.WithOffsetLimitClause()
-	}
-
 	if selectCommand.HasDistinct {
 		processor.WithDistinctClause()
+	}
+
+	if selectCommand.HasOffsetCommand() || selectCommand.HasLimitCommand() {
+		processor.WithOffsetLimitClause()
 	}
 
 	return processor.Process(table)

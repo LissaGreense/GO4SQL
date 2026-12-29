@@ -805,6 +805,37 @@ func TestDistinctSelect(t *testing.T) {
 	engineTestSuite.runTestSuite(t)
 }
 
+func TestDistinctBeforeLimitAndOffset(t *testing.T) {
+	tests := []struct {
+		clause string
+		want   [][]string
+	}{
+		{"LIMIT 2", [][]string{{"b"}, {"x"}, {"y"}}},
+		{"OFFSET 1", [][]string{{"b"}, {"y"}, {"z"}}},
+		{"LIMIT 1 OFFSET 1", [][]string{{"b"}, {"y"}}},
+		{"OFFSET 3", [][]string{}},
+		{"ORDER BY a ASC LIMIT 2", [][]string{{"b"}, {"x"}, {"z"}}},
+		{"ORDER BY a ASC OFFSET 1", [][]string{{"b"}, {"z"}, {"y"}}},
+		{"ORDER BY a ASC LIMIT 1 OFFSET 1", [][]string{{"b"}, {"z"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.clause, func(t *testing.T) {
+			suite := engineTableContentTestSuite{
+				createInputs: []string{"CREATE TABLE t(a INT, b TEXT);"},
+				insertAndDeleteInputs: []string{
+					"INSERT INTO t VALUES(1, 'x');",
+					"INSERT INTO t VALUES(2, 'x');",
+					"INSERT INTO t VALUES(4, 'y');",
+					"INSERT INTO t VALUES(3, 'z');",
+				},
+				selectInput:    "SELECT DISTINCT b FROM t " + tt.clause + ";",
+				expectedOutput: tt.want,
+			}
+			suite.runTestSuite(t)
+		})
+	}
+}
+
 func TestDelete(t *testing.T) {
 
 	engineTestSuite := engineTableContentTestSuite{
