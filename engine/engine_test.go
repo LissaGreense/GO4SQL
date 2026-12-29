@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"log"
 	"testing"
 
 	"github.com/LissaGreense/GO4SQL/ast"
@@ -954,7 +953,8 @@ type engineDBContentTestSuite struct {
 }
 
 func (engineTestSuite *engineDBContentTestSuite) runTestSuite(t *testing.T) {
-	sequences := getSequences(inputsToString(engineTestSuite.inputs))
+	t.Helper()
+	sequences := getSequences(t, inputsToString(engineTestSuite.inputs))
 	engine := New()
 	engine.Evaluate(sequences)
 
@@ -977,12 +977,13 @@ type engineTableContentTestSuite struct {
 }
 
 func (engineTestSuite *engineTableContentTestSuite) runTestSuite(t *testing.T) {
+	t.Helper()
 	expectedSequencesNumber := 0
 
 	input := inputsToString(engineTestSuite.createInputs) + inputsToString(engineTestSuite.insertAndDeleteInputs)
 
-	sequencesWithoutSelect := getSequences(input)
-	selectCommand := getSequences(engineTestSuite.selectInput)
+	sequencesWithoutSelect := getSequences(t, input)
+	selectCommand := getSequences(t, engineTestSuite.selectInput)
 
 	expectedSequencesNumber += len(engineTestSuite.createInputs) + len(engineTestSuite.insertAndDeleteInputs) + 1
 
@@ -993,11 +994,11 @@ func (engineTestSuite *engineTableContentTestSuite) runTestSuite(t *testing.T) {
 	engine := New()
 	_, err := engine.Evaluate(sequencesWithoutSelect)
 	if err != nil {
-		log.Fatal(err)
+		t.Fatal(err)
 	}
 	actualTable, err := engine.getSelectResponse(selectCommand.Commands[0].(*ast.SelectCommand))
 	if err != nil {
-		log.Fatal(err)
+		t.Fatal(err)
 	}
 
 	if len(engineTestSuite.expectedOutput) == 0 {
@@ -1034,12 +1035,13 @@ func inputsToString(inputs []string) string {
 	return input
 }
 
-func getSequences(input string) *ast.Sequence {
+func getSequences(t *testing.T, input string) *ast.Sequence {
+	t.Helper()
 	lexerInstance := lexer.RunLexer(input)
 	parserInstance := parser.New(lexerInstance)
 	sequences, err := parserInstance.ParseSequence()
 	if err != nil {
-		log.Fatal(err)
+		t.Fatal(err)
 	}
 	return sequences
 }
