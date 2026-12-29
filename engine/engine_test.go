@@ -1994,6 +1994,26 @@ func TestAggregateFunctionMinAndMaxWhenWhereMatchesNoRows(t *testing.T) {
 	engineTestSuite.runTestSuite(t)
 }
 
+func TestAggregatesWithWhereAfterDeletingAllRows(t *testing.T) {
+	suite := engineTableContentTestSuite{
+		createInputs: []string{
+			"CREATE TABLE table1( id INT, value TEXT);",
+		},
+		insertAndDeleteInputs: []string{
+			"INSERT INTO table1 VALUES(1, 'first');",
+			"DELETE FROM table1 WHERE id EQUAL 1;",
+		},
+		selectInput: "SELECT SUM(id), AVG(id), MIN(value), MAX(value), COUNT(value) FROM table1 WHERE id EQUAL 1;",
+		expectedOutput: [][]string{
+			{"SUM(id)", "AVG(id)", "MIN(value)", "MAX(value)", "COUNT(value)"},
+			{"NULL", "NULL", "NULL", "NULL", "0"},
+		},
+		expectedColumnTypes: []token.Token{intColumnType, intColumnType, textColumnType, textColumnType, intColumnType},
+	}
+
+	suite.runTestSuite(t)
+}
+
 func TestAggregateFunctionCountOnEmptyTable(t *testing.T) {
 	engineTestSuite := engineTableContentTestSuite{
 		createInputs: []string{

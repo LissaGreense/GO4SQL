@@ -80,8 +80,8 @@ func (sp *SelectProcessor) getVanillaSelectTransformer() TableTransformer {
 
 func (sp *SelectProcessor) getWhereTransformer() TableTransformer {
 	return func(tbl *Table) (*Table, error) {
-		if len(tbl.Columns) == 0 || (len(tbl.Columns) > 0 && len(tbl.Columns[0].Values) == 0) {
-			return sp.engine.selectFromProvidedTable(sp.cmd, &Table{Columns: []*Column{}})
+		if len(tbl.Columns) == 0 || len(tbl.Columns[0].Values) == 0 {
+			return sp.engine.selectFromProvidedTable(sp.cmd, tbl)
 		}
 		filtered, err := sp.engine.getFilteredTable(tbl, sp.cmd.WhereCommand, false, sp.cmd.Name.GetToken().Literal)
 		if err != nil {
