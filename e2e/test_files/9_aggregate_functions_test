@@ -28,5 +28,7 @@ SELECT MIN(value), MAX(id) FROM table4 WHERE id EQUAL 999;
 CREATE TABLE table5( id INT, value TEXT);
 SELECT MIN(value), MAX(id), COUNT(*) FROM table5;
 SELECT MAX(id), value FROM table5;
+SELECT SUM(id), AVG(id), MIN(id), MAX(id), COUNT(id) FROM table5 WHERE TRUE;
+SELECT value FROM table5 WHERE FALSE;
 INSERT INTO table5 VALUES(NULL, NULL);
 SELECT MIN(value), MAX(value), MAX(id) FROM table5;
